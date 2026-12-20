@@ -1,0 +1,269 @@
+\chapter{Expressions, Types and Functions}
+\label{ch:functions}
+
+In Lean, everything is an \term{expression}, and every expression has a \term{type}. This chapter covers the basic types, and the most important thing you can build from them: functions.
+
+\section{Basic types}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Type & Meaning & Examples \\
+\midrule
+`Nat` & natural numbers, without upper limit & `0`, `42` \\
+`Int` & integers, without limits & `-7`, `12` \\
+`Float` & 64-bit floating point numbers & `3.14`, `1e-3` \\
+`Bool` & truth values for computing & `true`, `false` \\
+`Char` & one character & `'a'` \\
+`String` & text & `"hello"` \\
+`Unit` & the type with one value & `()` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The notation `e : T` is read “`e` has type `T`”. You can also use it to \emph{tell} Lean which type you want:
+
+\begin{lean}
+#check 5             -- 5 : Nat
+#check (5 : Int)     -- 5 : Int
+#check "five"        -- "five" : String
+#check 'f'           -- 'f' : Char
+#check true          -- Bool.true : Bool
+\end{lean}
+
+\section{Arithmetic, and three surprises}
+
+\begin{lean}
+#eval 10 + 3     -- 13
+#eval 10 * 3     -- 30
+#eval 10 / 3     -- 3
+#eval 10 % 3     -- 1
+#eval 2 ^ 10     -- 1024
+\end{lean}
+
+Division of natural numbers rounds down, as for \texttt{int} in C or \texttt{//} in Python. The surprises come at the edges:
+
+\begin{lean}
+#eval 3 - 5            -- 0
+#eval (3 - 5 : Int)    -- -2
+#eval 7 / 0            -- 0
+\end{lean}
+
+\begin{warning}[Natural numbers cannot be negative]
+A `Nat` is never negative, so `3 - 5` is cut off at `0`. This is called \emph{truncated subtraction}, and it causes many confusing moments in proofs. If results can be negative, use `Int`.
+
+Also, every function in Lean must return something for every input, so `7 / 0` is defined, by convention, to be `0`. Theorems about division therefore usually assume that the divisor is not zero.
+\end{warning}
+
+Comparisons can be evaluated as well. `==` tests equality and gives a `Bool`; `&&`, `||` and `!` are “and”, “or” and “not”:
+
+\begin{lean}
+#eval 3 == 4                 -- false
+#eval 3 < 4 && 4 < 5         -- true
+#eval !true || 2 != 3        -- true
+\end{lean}
+
+\section{Definitions}
+
+\begin{lean}
+def year : Nat := 2026
+def greeting : String := "Welcome"
+
+#eval year + 1     -- 2027
+\end{lean}
+
+A definition is not a variable. Its value never changes, and there is no assignment statement that could change it. This sounds restrictive, but it is what makes it possible to reason about programs: `year` means the same thing everywhere.
+
+Lean can often find the type by itself, so `def year := 2026` works too. Writing the type is good practice, since it documents your intention and improves error messages.
+
+\section{Functions}
+
+\begin{lean}
+def double (n : Nat) : Nat := 2 * n
+
+def average (a b : Float) : Float := (a + b) / 2
+
+#eval double 21          -- 42
+#eval average 3.0 4.0    -- 3.500000
+\end{lean}
+
+The parameters come first, each with its type in parentheses. The type after the last colon is the type of the result. There is no `return`: the body is an expression, and its value is the result.
+
+To call a function, write its arguments after it, separated by spaces. Parentheses are only for grouping:
+
+\begin{lean}
+#eval double (3 + 4)        -- 14
+#eval double 3 + 4          -- 10
+#eval double (double 5)     -- 20
+\end{lean}
+
+\begin{bridge}
+C++ writes \texttt{average(3.0, 4.0)}, and Lean writes `average 3.0 4.0`. Calling a function binds more tightly than any operator, so `double 3 + 4` means `(double 3) + 4`. Forgetting parentheses around a compound argument is the most common beginner's mistake.
+\end{bridge}
+
+Giving an argument of the wrong type is an error, found before anything runs:
+
+\begin{leanfail}
+#eval double "three"
+\end{leanfail}
+
+\section{Local definitions and conditions}
+
+`let` names an intermediate result, and `if` chooses between two values:
+
+\begin{lean}
+def hypotenuse (a b : Float) : Float :=
+  let a2 := a * a
+  let b2 := b * b
+  Float.sqrt (a2 + b2)
+
+def describe (n : Nat) : String :=
+  if n == 0 then "zero"
+  else if n % 2 == 0 then "even"
+  else "odd"
+
+#eval hypotenuse 3.0 4.0    -- 5.000000
+#eval describe 7            -- "odd"
+\end{lean}
+
+`if` is an expression that has a value, like \texttt{c ?\ a :\ b} in C++. The `else` part is therefore required.
+
+A string that starts with `s!` can contain expressions in braces:
+
+\begin{lean}
+def introduce (name : String) (age : Nat) : String :=
+  s!"{name} is {age}, and will be {age + 1} next year."
+
+#eval introduce "Ada" 36   -- "Ada is 36, and will be 37 next year."
+\end{lean}
+
+\section{Functions are values}
+
+Functions have types like everything else. The type of `double` is written with an arrow (type \verb|\to|):
+
+\begin{lean}
+#check (double : Nat → Nat)           -- double : Nat → Nat
+#check (average : Float → Float → Float)   -- average : Float → Float → Float
+\end{lean}
+
+A function can be written without a name, using `fun`:
+
+\begin{lean}
+#eval (fun n => n * n) 9        -- 81
+#eval (fun a b => a + 2 * b) 1 3     -- 7
+\end{lean}
+
+Functions can be arguments of other functions, and can be returned from them:
+
+\begin{lean}
+def twice (f : Nat → Nat) (x : Nat) : Nat := f (f x)
+
+#eval twice double 5              -- 20
+#eval twice (fun n => n + 10) 5   -- 25
+\end{lean}
+
+For short anonymous functions there is a shorthand. A centred dot (type \verb|\.|) marks the place of the argument, so `(· + 10)` means `fun n => n + 10`:
+
+\begin{lean}
+#eval twice (· + 10) 5    -- 25
+\end{lean}
+
+\section{Functions of several arguments}
+
+Look again at the type `Float → Float → Float`. The arrow groups to the right, so it means `Float → (Float → Float)`. A function of two arguments is a function that takes the first argument and returns \emph{a function} that waits for the second.
+
+So you may give only some of the arguments:
+
+\begin{lean}
+def add (a b : Nat) : Nat := a + b
+
+def addTen : Nat → Nat := add 10
+
+#eval addTen 7        -- 17
+#eval twice (add 3) 1    -- 7
+\end{lean}
+
+This is called \term{partial application}. You will use it constantly, also in proofs: a theorem is a function too, and you can apply it to some of its arguments.
+
+Two operators help to combine functions. `f ∘ g` (type \verb|\circ|) is composition: first `g`, then `f`. And `x |> f` means `f x`, which reads well in a chain:
+
+\begin{lean}
+#eval (double ∘ addTen) 1           -- 22
+#eval 1 |> addTen |> double         -- 22
+\end{lean}
+
+\section{Pairs}
+
+`(a, b)` is a pair, and its type is written `A × B` (type \verb|\x|). The parts are `.1` and `.2`:
+
+\begin{lean}
+def divide (a b : Nat) : Nat × Nat := (a / b, a % b)
+
+#eval divide 17 5         -- (3, 2)
+#eval (divide 17 5).1     -- 3
+#check divide 17 5        -- divide 17 5 : Nat × Nat
+\end{lean}
+
+This is how a function returns two results. `let` can take a pair apart:
+
+\begin{lean}
+def showDivision (a b : Nat) : String :=
+  let (q, r) := divide a b
+  s!"{a} = {q} * {b} + {r}"
+
+#eval showDivision 17 5    -- "17 = 3 * 5 + 2"
+\end{lean}
+
+\section{Namespaces}
+
+Names can be grouped with `namespace`. Inside it, short names work. Outside, you write the full name, or `open` the namespace:
+
+\begin{lean}
+namespace Temperature
+
+def toFahrenheit (c : Float) : Float := c * 9 / 5 + 32
+def boiling : Float := toFahrenheit 100
+
+end Temperature
+
+#eval Temperature.boiling               -- 212.000000
+
+open Temperature in
+#eval toFahrenheit 0                    -- 32.000000
+\end{lean}
+
+If a function lives in the namespace of a type, you can call it with a dot after a value of that type. `s.length` means `String.length s`:
+
+\begin{lean}
+#eval "hello".length                   -- 5
+#eval "hello".toUpper                  -- "HELLO"
+#eval (10 : Nat).succ                  -- 11
+\end{lean}
+
+This looks like a method call in Python or C++, but it is only a convenient way of writing an ordinary function call.
+
+\begin{summary}
+\item Every expression has a type, written `e : T`.
+\item Subtraction on `Nat` stops at `0`; division by zero gives `0`.
+\item Functions are applied by writing `f x y`, with no commas.
+\item Functions are values: they can be passed, returned, and partially applied.
+\item `x.f` is short for `T.f x`, when `x` has type `T`.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Write `cube : Nat → Nat`, and use it to compute $12^3$.
+\end{exercise}
+
+\begin{exercise}
+Write `max3 : Nat → Nat → Nat → Nat`, which returns the largest of three numbers, using `if`.
+\end{exercise}
+
+\begin{exercise}
+Write `applyN : Nat → (Nat → Nat) → Nat → Nat` for the special cases 0, 1 and 2 using `if`, so that `applyN 2 f x` is `f (f x)`, and any number greater than 2 is treated as 2. (Chapter~\ref{ch:recursion} will remove the restriction.)
+\end{exercise}
+
+\begin{exercise}
+Without running it, predict the result of `(double ∘ double) (3 - 4)`. Then check.
+\end{exercise}

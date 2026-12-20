@@ -1,0 +1,237 @@
+\chapter{Algebraic Structures}
+\label{ch:algebra}
+
+Integers under addition, nonzero real numbers under multiplication, and symmetries of a square have something in common: they are \term{groups}. What we prove for all groups, we know for each of them. In Lean, this way of thinking is made precise by type classes, which you know from Chapter~\ref{ch:classes}.
+
+\begin{lean}
+import Mathlib
+\end{lean}
+
+\section{Building a group from scratch}
+
+A group has a multiplication, a neutral element, and inverses, and satisfies some laws. As a class:
+
+\begin{lean}
+class MyGroup (G : Type) where
+  mul : G → G → G
+  one : G
+  inv : G → G
+  mul_assoc : ∀ a b c, mul (mul a b) c = mul a (mul b c)
+  one_mul : ∀ a, mul one a = a
+  inv_mul : ∀ a, mul (inv a) a = one
+\end{lean}
+
+We only demanded that `one` is neutral on the \emph{left}, and inverses on the left. The versions for the right side are theorems:
+
+\begin{lean}
+namespace MyGroup
+
+variable {G : Type} [MyGroup G]
+
+local infixl:70 " ⋆ " => MyGroup.mul
+
+theorem cancel (a b c : G) (h : a ⋆ b = a ⋆ c) : b = c := by
+  calc b = one ⋆ b         := (one_mul b).symm
+    _ = (inv a ⋆ a) ⋆ b    := by rw [inv_mul]
+    _ = inv a ⋆ (a ⋆ b)    := mul_assoc _ _ _
+    _ = inv a ⋆ (a ⋆ c)    := by rw [h]
+    _ = (inv a ⋆ a) ⋆ c    := (mul_assoc _ _ _).symm
+    _ = one ⋆ c            := by rw [inv_mul]
+    _ = c                  := one_mul c
+
+theorem mul_one (a : G) : a ⋆ one = a := by
+  apply cancel (inv a)
+  rw [← mul_assoc, inv_mul, one_mul]
+
+theorem mul_inv (a : G) : a ⋆ inv a = one := by
+  apply cancel (inv a)
+  rw [← mul_assoc, inv_mul, one_mul, mul_one]
+
+end MyGroup
+\end{lean}
+
+`variable` declares parameters for all theorems that follow, so that we do not have to repeat “let $G$ be a group”. The integers with addition are an instance, and inherit every theorem:
+
+\begin{lean}
+instance : MyGroup ℤ where
+  mul a b := a + b
+  one := 0
+  inv a := -a
+  mul_assoc := add_assoc
+  one_mul := zero_add
+  inv_mul := neg_add_cancel
+\end{lean}
+
+\section{Groups in Mathlib}
+
+From now on, we use Mathlib's `Group`. The operation is written `*`, the neutral element `1`, and the inverse `a⁻¹` (type \verb|\inv|). The tactic `group` proves equations that hold in all groups:
+
+\begin{lean}
+example {G : Type} [Group G] (a b : G) : (a * b)⁻¹ = b⁻¹ * a⁻¹ := by
+  group
+
+theorem comm_of_square_one {G : Type} [Group G] (h : ∀ a : G, a * a = 1)
+    (a b : G) : a * b = b * a := by
+  have hinv : ∀ x : G, x⁻¹ = x := fun x => inv_eq_of_mul_eq_one_left (h x)
+  calc a * b = (a * b)⁻¹ := (hinv _).symm
+    _ = b⁻¹ * a⁻¹        := mul_inv_rev a b
+    _ = b * a            := by rw [hinv, hinv]
+\end{lean}
+
+The second example is a classic exercise: if every element is its own inverse, then the group is commutative.
+
+Groups written with `+` have a separate class, `AddGroup`, with names such as `add_assoc` and `neg_add_cancel`. There is a whole hierarchy of classes:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Class & Adds & Example \\
+\midrule
+`Monoid` & `*`, `1`, associativity & `ℕ` \\
+`Group` & inverses & symmetries \\
+`CommGroup` & `a * b = b * a` & \\
+`Ring` & `+`, `-` and `*` together & matrices \\
+`CommRing` & commutative `*` & `ℤ`, polynomials \\
+`Field` & division & `ℚ`, `ℝ`, `ℂ` \\
+`LinearOrder` & a total order `≤` & `ℤ`, `ℝ` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+State a theorem with the weakest class for which it is true, and it applies as widely as possible. The tactic `ring` works in every `CommRing`:
+
+\begin{lean}
+example {R : Type} [CommRing R] (a b : R) :
+    (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2 := by
+  ring
+\end{lean}
+
+\section{Homomorphisms}
+
+A \term{homomorphism} is a function that respects the operation: `f (a * b) = f a * f b`. In Mathlib, `G →* H` is the type of group homomorphisms. Such an `f` can be applied like a function, and it carries the proof with it. The facts are `map_mul`, `map_one` and `map_inv`.
+
+\begin{lean}
+theorem injective_iff {G H : Type} [Group G] [Group H] (f : G →* H) :
+    Function.Injective f ↔ ∀ a, f a = 1 → a = 1 := by
+  constructor
+  · intro hf a ha
+    apply hf
+    rw [ha, map_one]
+  · intro h a b hab
+    have h1 : a * b⁻¹ = 1 := by
+      apply h
+      rw [map_mul, map_inv, hab, mul_inv_cancel]
+    exact mul_inv_eq_one.mp h1
+\end{lean}
+
+In words: to see that a homomorphism is injective, it is enough to check that only `1` is sent to `1`.
+
+To define a homomorphism, give the function and the proofs:
+
+\begin{lean}
+def squareHom (G : Type) [CommGroup G] : G →* G where
+  toFun a := a * a
+  map_one' := by simp
+  map_mul' a b := by
+    simp only [mul_assoc, mul_left_comm]
+\end{lean}
+
+\section{Subgroups}
+
+A subgroup is a set that contains `1`, and is closed under multiplication and inverses. It is a structure: a set, with proofs. Here is the \term{centre} of a group, the elements that commute with everything:
+
+\begin{lean}
+def centre (G : Type) [Group G] : Subgroup G where
+  carrier := {z | ∀ g, z * g = g * z}
+  one_mem' := by
+    intro g
+    rw [one_mul, mul_one]
+  mul_mem' := by
+    intro a b ha hb g
+    rw [mul_assoc, hb g, ← mul_assoc, ha g, mul_assoc]
+  inv_mem' := by
+    intro a ha g
+    have h := ha g⁻¹
+    calc a⁻¹ * g = (g⁻¹ * a)⁻¹ := by group
+      _ = (a * g⁻¹)⁻¹          := by rw [h]
+      _ = g * a⁻¹              := by group
+\end{lean}
+
+Lagrange's theorem, that the size of a subgroup divides the size of the group, is in the library:
+
+\begin{lean}
+example {G : Type} [Group G] (H : Subgroup G) :
+    Nat.card H ∣ Nat.card G :=
+  Subgroup.card_subgroup_dvd_card H
+\end{lean}
+
+\section{Linear algebra}
+
+A vector space over a field `K` is called a `Module K V` in Mathlib, and scalar multiplication is written `c • v` (type \verb|\smul|). Linear maps have type `V →ₗ[K] W`:
+
+\begin{lean}
+section
+
+variable {V W : Type} [AddCommGroup V] [Module ℝ V]
+  [AddCommGroup W] [Module ℝ W]
+
+example (f : V →ₗ[ℝ] W) (a b : ℝ) (u v : V) :
+    f (a • u + b • v) = a • f u + b • f v := by
+  rw [map_add, map_smul, map_smul]
+
+theorem rank_nullity [FiniteDimensional ℝ V] (f : V →ₗ[ℝ] W) :
+    Module.finrank ℝ (LinearMap.range f) +
+      Module.finrank ℝ (LinearMap.ker f) = Module.finrank ℝ V :=
+  LinearMap.finrank_range_add_finrank_ker f
+
+end
+\end{lean}
+
+`Module.finrank` is the dimension. There is no mention of matrices or coordinates, so these results hold for spaces of functions as much as for $\mathbb{R}^3$. Concrete matrices are available too:
+
+\begin{lean}
+example : !![1, 2; 3, 4] * !![0, 1; 1, 0] = !![2, 1; 4, (3 : ℤ)] := by
+  decide
+
+example : Matrix.det !![1, 2; 3, (4 : ℤ)] = -2 := by
+  decide
+\end{lean}
+
+\section{How to learn the algebra library}
+
+Nobody knows all of it. When you need something, look for the file on the topic in the documentation, read its introduction, and skim the names of the theorems. Because names are systematic, knowledge about groups carries over to rings, modules and beyond.
+
+\begin{summary}
+\item An algebraic structure is a type class with laws as fields.
+\item `variable {G : Type} [Group G]` means “let $G$ be a group”.
+\item Homomorphisms `→*`, `→+*` and `→ₗ[K]` are functions bundled with proofs.
+\item Subgroups and subspaces are sets bundled with proofs.
+\item Use the weakest structure that suffices.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+In `MyGroup`, prove that the inverse of an inverse is the original element.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_unique_inv {G : Type} [Group G] (a b : G) (h : a * b = 1) : b = a⁻¹ := by
+  sorry
+\end{lean}
+Use `calc`, not the library.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_abelian {G : Type} [Group G]
+    (h : ∀ a b : G, (a * b) ^ 2 = a ^ 2 * b ^ 2) (a b : G) : a * b = b * a := by
+  sorry
+\end{lean}
+Hint: `pow_two`, `mul_assoc`, and `mul_left_cancel`.
+\end{exercise}
+
+\begin{exercise}
+Define the kernel of a homomorphism `f : G →* H` as a `Subgroup G`, with `carrier := {a | f a = 1}`.
+\end{exercise}

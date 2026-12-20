@@ -1,0 +1,271 @@
+\chapter{Effects: Errors, State and Input/Output}
+\label{ch:effects}
+
+Functions in Lean are pure: the same input always gives the same output, and nothing else happens. Real programs must also fail, change things, and talk to the world. This chapter shows how Lean does all of this with one idea, and one notation.
+
+\section{The problem: checking for failure again and again}
+
+Suppose that we look up a person's manager, and then that manager's office. Each step may fail:
+
+\begin{lean}
+def managerOf : String → Option String
+  | "Ada"   => some "Grace"
+  | "Grace" => some "Alan"
+  | _       => none
+
+def officeOf : String → Option Nat
+  | "Grace" => some 101
+  | _       => none
+
+def managerOffice (name : String) : Option Nat :=
+  match managerOf name with
+  | none   => none
+  | some m =>
+    match officeOf m with
+    | none   => none
+    | some r => some r
+
+#eval managerOffice "Ada"      -- some 101
+#eval managerOffice "Grace"    -- none
+\end{lean}
+
+With five steps, this would be five levels deep. The pattern is always the same: if the step failed, stop; otherwise continue with the value. With `do` notation we write only the interesting part:
+
+\begin{lean}
+def managerOffice' (name : String) : Option Nat := do
+  let m ← managerOf name
+  let r ← officeOf m
+  return r
+
+#eval managerOffice' "Ada"      -- some 101
+#eval managerOffice' "Grace"    -- none
+\end{lean}
+
+The arrow `←` (type \verb|\l| or \verb|<-|) means: run this step, and if it succeeds, call the result `m`. If it fails, the whole block fails. `return r` ends successfully.
+
+\section{Errors with a message}
+
+`Option` says only \emph{that} something failed. `Except ε α` also says why: it is either `.error e` or `.ok a`.
+
+\begin{lean}
+def parseAge (s : String) : Except String Nat := do
+  let some n := s.toNat? | throw s!"'{s}' is not a number"
+  if n > 150 then
+    throw s!"{n} is too old"
+  return n
+
+def averageAge (a b : String) : Except String Nat := do
+  let x ← parseAge a
+  let y ← parseAge b
+  return (x + y) / 2
+
+#eval averageAge "20" "40"       -- Except.ok 30
+#eval averageAge "20" "abc"      -- Except.error "'abc' is not a number"
+\end{lean}
+
+The line with `let some n := ... | ...` matches a pattern, and the part after the bar says what to do if the pattern does not fit. An error can be handled with `try` and `catch`:
+
+\begin{lean}
+def ageOrZero (s : String) : Except String Nat := do
+  try
+    parseAge s
+  catch _ =>
+    return 0
+
+#eval ageOrZero "999"       -- Except.ok 0
+\end{lean}
+
+\begin{bridge}
+This looks like exceptions, but the possibility of an error is visible in the type. A function of type `Nat → Nat` can never throw.
+\end{bridge}
+
+\section{Input and output}
+
+`IO α` is the type of actions that may interact with the world, and then give a result of type `α`:
+
+\begin{lean}
+def greet : IO Unit := do
+  let stdin ← IO.getStdin
+  IO.println "What is your name?"
+  let line ← stdin.getLine
+  let name := line.trimAscii.toString
+  if name.isEmpty then
+    IO.println "Hello, stranger!"
+  else
+    IO.println s!"Hello, {name}!"
+\end{lean}
+
+Notice the two kinds of `let`. Use `let x ← action` to \emph{run} an action and name its result, and `let x := value` to name an ordinary value. Confusing the two is a common mistake, and the type error that follows is the hint.
+
+Reading and writing files is similar:
+
+\begin{lean}
+def countLines (path : System.FilePath) : IO Nat := do
+  let lines ← IO.FS.lines path
+  return lines.size
+
+def report (path : System.FilePath) : IO Unit := do
+  try
+    let n ← countLines path
+    IO.println s!"{path} has {n} lines"
+  catch e =>
+    IO.println s!"cannot read {path}: {e}"
+\end{lean}
+
+\section{Loops and local variables}
+
+Inside a `do` block you can write in a style close to Python. `let mut` makes a variable that can change:
+
+\begin{lean}
+def sumOfSquares (n : Nat) : Nat := Id.run do
+  let mut total := 0
+  for i in [1:n+1] do
+    total := total + i * i
+  return total
+
+#eval sumOfSquares 10      -- 385
+\end{lean}
+
+`[1:n+1]` is the range from 1 up to, but not including, `n + 1`. `Id.run` means “run this block as an ordinary computation, without effects”. The function is still pure: the changing variable exists only inside it, and nobody outside can tell that it was there.
+
+`for` also works for lists and arrays, and you may use `break`, `continue`, and early `return`:
+
+\begin{lean}
+def firstNegative (xs : List Int) : Option Int := do
+  for x in xs do
+    if x < 0 then
+      return x
+  none
+
+def sieve (n : Nat) : List Nat := Id.run do
+  let mut isPrime := Array.replicate (n + 1) true
+  let mut primes := #[]
+  for i in [2:n+1] do
+    if isPrime[i]! then
+      primes := primes.push i
+      let mut k := i * i
+      while k ≤ n do
+        isPrime := isPrime.set! k false
+        k := k + i
+  return primes.toList
+
+#eval firstNegative [3, -1, 4, -5]     -- some (-1)
+#eval sieve 30      -- [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+\end{lean}
+
+Does `isPrime.set!` copy the whole array each time? No. Lean keeps count of who uses a value. If nobody else holds the array, it is changed in place, so this runs as fast as you would expect from an array program.
+
+The `!` in `isPrime[i]!` says: “I am sure that the index is valid; crash if not”. The form `xs[i]?` gives an `Option` instead. With plain `xs[i]`, Lean wants a \emph{proof} that the index is in range:
+
+\begin{lean}
+def firstOf (xs : Array Nat) (h : 0 < xs.size) : Nat := xs[0]
+
+#eval #[10, 20, 30][1]        -- 20
+#eval #[10, 20, 30][7]?       -- none
+\end{lean}
+
+\begin{leanfail}
+#eval #[10, 20, 30][7]
+\end{leanfail}
+
+An index out of bounds is found before the program runs. This is our first glimpse of what proofs can do for programs.
+
+\section{What is behind the notation: monads}
+
+The same `do` notation worked for `Option`, `Except`, `IO` and `Id`. What they share is called a \term{monad}. It is a type class with two operations:
+
+\begin{plain}
+class Monad (m : Type → Type) where
+  pure : α → m α
+  bind : m α → (α → m β) → m β
+\end{plain}
+
+`pure x` does nothing and gives `x`. And `bind step next` runs a step, then passes its result to the rest. `bind` is also written `>>=`. A `do` block is translated to these:
+
+\begin{lean}
+def managerOffice'' (name : String) : Option Nat :=
+  managerOf name >>= fun m =>
+  officeOf m >>= fun r =>
+  pure r
+
+#eval managerOffice'' "Ada"     -- some 101
+\end{lean}
+
+Each monad chooses what “pass the result to the rest” means. For `Option` it means stopping at `none`. Let us build our own, for computations that write a log:
+
+\begin{lean}
+structure Logged (α : Type) where
+  value : α
+  log : List String
+
+instance : Monad Logged where
+  pure a := ⟨a, []⟩
+  bind step next :=
+    let result := next step.value
+    ⟨result.value, step.log ++ result.log⟩
+
+def say (message : String) : Logged Unit := ⟨(), [message]⟩
+
+def compute (x : Nat) : Logged Nat := do
+  say s!"start with {x}"
+  let y := x * 2
+  say s!"doubled: {y}"
+  return y + 1
+
+#eval (compute 5).value     -- 11
+#eval (compute 5).log       -- ["start with 5", "doubled: 10"]
+\end{lean}
+
+With one short instance, our new type works with `do`, `let`, `if` and `return`.
+
+\section{State}
+
+The library has a monad for programs that read and change a state, `StateM σ`, where `σ` is the type of the state. `get` reads it, `set` replaces it, and `modify` applies a function to it:
+
+\begin{lean}
+def fresh : StateM Nat String := do
+  let n ← get
+  set (n + 1)
+  return s!"x{n}"
+
+def threeNames : StateM Nat (List String) := do
+  let a ← fresh
+  let b ← fresh
+  let c ← fresh
+  return [a, b, c]
+
+#eval (threeNames.run 5).1      -- ["x5", "x6", "x7"]
+#eval (threeNames.run 5).2      -- 8
+\end{lean}
+
+`run` supplies the initial state, and gives back the result together with the final state. There is no hidden global variable: a function that uses the counter says so in its type.
+
+\begin{summary}
+\item `do` blocks run steps in order; `let x ← step` names the result of a step.
+\item `Option` and `Except` describe computations that may fail.
+\item `IO` describes computations that interact with the world.
+\item `let mut`, `for` and `while` work inside `do`, and `Id.run` makes the result pure.
+\item All of this is one interface, `Monad`, which you can implement yourself.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Using `do`, write `sumThree : Option Nat → Option Nat → Option Nat → Option Nat`.
+\end{exercise}
+
+\begin{exercise}
+Write `checkedDiv : Int → Int → Except String Int`, which reports division by zero. Use it to write `ratio a b c`, which computes `(a / b) / c`.
+\end{exercise}
+
+\begin{exercise}
+Write `maxOf : List Nat → Nat` with a `for` loop and a mutable variable. The maximum of the empty list is 0.
+\end{exercise}
+
+\begin{exercise}
+Write a program `fizzbuzz : IO Unit` that prints the numbers from 1 to 15, but “Fizz” for multiples of 3, “Buzz” for multiples of 5, and “FizzBuzz” for multiples of both.
+\end{exercise}
+
+\begin{exercise}
+Use `StateM Nat` to write `countEven : List Nat → StateM Nat Unit`, which adds the number of even elements to the state.
+\end{exercise}

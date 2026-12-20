@@ -1,0 +1,251 @@
+\chapter{Defining Your Own Data Types}
+\label{ch:data}
+
+A good program begins with types that describe its data well. Lean gives you two tools: \term{structures}, which bundle several values together, and \term{inductive types}, which offer a choice between several forms.
+
+\section{Structures}
+
+\begin{lean}
+structure Point where
+  x : Int
+  y : Int
+deriving Repr, BEq
+
+def origin : Point := { x := 0, y := 0 }
+def p : Point := { x := 3, y := 4 }
+
+#eval p.x            -- 3
+#eval p == origin    -- false
+\end{lean}
+
+A structure lists its \term{fields}. A value is written with braces, and a field is read with a dot. The line `deriving Repr, BEq` asks Lean to write two pieces of code for us: how to display a `Point`, and how to compare two of them with `==`.
+
+There is also a shorter way to write a value, with angle brackets (type \verb|\<| and \verb|\>|). Lean matches the parts to the fields in order:
+
+\begin{lean}
+def q : Point := ⟨5, -1⟩
+\end{lean}
+
+Values never change in Lean. To “update” a field, make a copy with one field replaced. The original is untouched:
+
+\begin{lean}
+def moved : Point := { p with y := 10 }
+
+#eval moved.y     -- 10
+#eval p.y         -- 4
+\end{lean}
+
+Functions about points belong in the namespace `Point`, so that we can call them with a dot:
+
+\begin{lean}
+def Point.add (a b : Point) : Point :=
+  { x := a.x + b.x, y := a.y + b.y }
+
+def Point.normSq (a : Point) : Int := a.x * a.x + a.y * a.y
+
+#eval (p.add q).x    -- 8
+#eval p.normSq       -- 25
+\end{lean}
+
+\begin{bridge}
+A structure is like a C \texttt{struct}, or a frozen \texttt{@dataclass} in Python. There are no classes with hidden, changing state. Functions are defined separately, and the dot notation makes them look like methods.
+\end{bridge}
+
+A structure can extend another, and then has all of its fields:
+
+\begin{lean}
+structure Pixel extends Point where
+  colour : String
+deriving Repr
+
+def dot : Pixel := { x := 1, y := 2, colour := "red" }
+
+#eval dot.x         -- 1
+#eval dot.colour    -- "red"
+\end{lean}
+
+\section{Enumerations}
+
+The simplest inductive type is a list of possibilities:
+
+\begin{lean}
+inductive Weekday where
+  | monday | tuesday | wednesday | thursday | friday | saturday | sunday
+deriving Repr, DecidableEq
+\end{lean}
+
+The names are called \term{constructors}. A `Weekday` is always one of these seven, and never anything else. To use one, we look at which it is, by \term{pattern matching}:
+
+\begin{lean}
+def Weekday.isWeekend (d : Weekday) : Bool :=
+  match d with
+  | .saturday => true
+  | .sunday   => true
+  | _         => false
+
+def Weekday.next : Weekday → Weekday
+  | .monday    => .tuesday
+  | .tuesday   => .wednesday
+  | .wednesday => .thursday
+  | .thursday  => .friday
+  | .friday    => .saturday
+  | .saturday  => .sunday
+  | .sunday    => .monday
+
+#eval Weekday.friday.next.isWeekend      -- true
+\end{lean}
+
+Three things to notice. The underscore `_` matches anything. Because Lean knows that the type is `Weekday`, we may write `.sunday` for `Weekday.sunday`. And in `next` we left out the word `match`: a definition can go straight to its cases.
+
+Lean checks that every case is covered. This is rejected, because one case is missing:
+
+\begin{leanfail}
+inductive Light where
+  | red | amber | green
+
+def Light.mayGo (l : Light) : Bool :=
+  match l with
+  | .red   => false
+  | .green => true
+\end{leanfail}
+
+The message names the missing case: `amber`. When you later add a constructor to a type, Lean shows you every place in your program that needs attention.
+
+\section{Constructors that carry data}
+
+Constructors can have parameters. This type describes shapes of different kinds, each with its own data:
+
+\begin{lean}
+inductive Shape where
+  | circle (radius : Float)
+  | rectangle (width height : Float)
+  | square (side : Float)
+
+def Shape.area : Shape → Float
+  | circle r      => 3.14159 * r * r
+  | rectangle w h => w * h
+  | square s      => s * s
+
+#eval (Shape.rectangle 3 4).area    -- 12.000000
+#eval (Shape.circle 1).area         -- 3.141590
+\end{lean}
+
+The pattern `rectangle w h` does two jobs: it recognizes the form, and it names the data inside.
+
+\begin{bridge}
+In C++ this would be a \texttt{std::variant}, or a base class with three subclasses. In C it would be a \texttt{union} with a tag, where nothing stops you from reading the radius of a square. In Lean, you can only reach the radius in the branch where you know that the shape is a circle.
+\end{bridge}
+
+\section{Option: a value that may be missing}
+
+Dividing by zero, looking up a name that is not there, reading an empty list: many operations can fail. Lean's library has a type for this:
+
+\begin{plain}
+inductive Option (α : Type) where
+  | none
+  | some (val : α)
+\end{plain}
+
+The Greek letter `α` (type \verb|\a|) stands for any type. Chapter~\ref{ch:classes} explains this. For now, read `Option Nat` as “a `Nat`, or nothing”.
+
+\begin{lean}
+def safeDiv (a b : Nat) : Option Nat :=
+  if b == 0 then none else some (a / b)
+
+#eval safeDiv 10 2     -- some 5
+#eval safeDiv 10 0     -- none
+\end{lean}
+
+An `Option Nat` is not a `Nat`, so you cannot forget to check:
+
+\begin{leanfail}
+#eval safeDiv 10 2 + 1
+\end{leanfail}
+
+You must say what to do when the value is missing, by matching, or with `getD` (“get, or default”):
+
+\begin{lean}
+def showResult (r : Option Nat) : String :=
+  match r with
+  | some n => s!"the answer is {n}"
+  | none   => "there is no answer"
+
+#eval showResult (safeDiv 10 0)    -- "there is no answer"
+#eval (safeDiv 10 0).getD 1        -- 1
+\end{lean}
+
+This replaces the null pointers of C and C++, and \texttt{None} in Python, with a difference: the type tells you \emph{where} a value may be missing, and everywhere else it cannot be.
+
+\section{Recursive types}
+
+A constructor may contain values of the type that is being defined. This makes types with infinitely many values, such as trees:
+
+\begin{lean}
+inductive Tree where
+  | leaf
+  | node (left : Tree) (value : Nat) (right : Tree)
+deriving Repr
+
+open Tree in
+def sample : Tree := node (node leaf 1 leaf) 2 (node leaf 3 leaf)
+\end{lean}
+
+The value `sample` is the tree with 2 at the top, 1 on the left and 3 on the right. Even the natural numbers are defined like this in Lean:
+
+\begin{plain}
+inductive Nat where
+  | zero
+  | succ (n : Nat)
+\end{plain}
+
+A natural number is zero, or the successor of another natural number. So 3 is `succ (succ (succ zero))`. (Lean stores numbers efficiently behind the scenes, so this costs nothing.) This definition may look like a curiosity now, but it is the reason why proof by induction works, as you will see in Chapter~\ref{ch:induction}.
+
+To compute with recursive types we need recursive functions, and they are the subject of the next chapter.
+
+\section{Matching on several things}
+
+You can match on more than one value, and patterns can be nested:
+
+\begin{lean}
+def zeros (a b : Int) : String :=
+  match a == 0, b == 0 with
+  | true, true   => "both zero"
+  | false, false => "neither zero"
+  | _, _         => "exactly one zero"
+
+def firstTwo : List Nat → String
+  | []          => "empty"
+  | [a]         => s!"only {a}"
+  | a :: b :: _ => s!"{a} then {b}"
+
+#eval zeros 0 5                -- "exactly one zero"
+#eval firstTwo [7, 8, 9]       -- "7 then 8"
+\end{lean}
+
+The cases are tried from top to bottom, and the first one that fits is used.
+
+\begin{summary}
+\item `structure` bundles values: a point has an x \emph{and} a y.
+\item `inductive` offers alternatives: a shape is a circle \emph{or} a rectangle.
+\item `match` takes values apart, and Lean checks that no case is missing.
+\item `Option α` is an honest way to say that there may be no result.
+\item Inductive types can refer to themselves, as `Nat` and trees do.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Define a structure `Book` with a title, a number of pages, and a Boolean `isRead`. Write a function `markRead` that returns a copy with `isRead` set to `true`.
+\end{exercise}
+
+\begin{exercise}
+Add a function `Shape.perimeter`.
+\end{exercise}
+
+\begin{exercise}
+Define an enumeration `Move` with rock, paper and scissors, and a function `beats : Move → Move → Bool`.
+\end{exercise}
+
+\begin{exercise}
+Write `addOptions : Option Nat → Option Nat → Option Nat`, which adds two numbers if both are present, and returns `none` otherwise.
+\end{exercise}

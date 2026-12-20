@@ -1,0 +1,237 @@
+\chapter{Recursion and Lists}
+\label{ch:recursion}
+
+Lean has loops, as you will see in Chapter~\ref{ch:effects}, but its natural way to repeat something is \term{recursion}: a function that calls itself on something smaller. Recursion matters even more in Lean than in other languages, because it is the programming side of proof by induction.
+
+\section{Recursion on natural numbers}
+
+\begin{lean}
+def factorial : Nat → Nat
+  | 0     => 1
+  | n + 1 => (n + 1) * factorial n
+
+#eval factorial 5      -- 120
+#eval factorial 20     -- 2432902008176640000
+\end{lean}
+
+A natural number is `0` or of the form `n + 1`, so these two cases cover everything. In the second case, `n` is the number \emph{before} the input. The computation unfolds like this:
+
+\begin{plain}
+factorial 3 = 3 * factorial 2
+            = 3 * (2 * factorial 1)
+            = 3 * (2 * (1 * factorial 0))
+            = 3 * (2 * (1 * 1)) = 6
+\end{plain}
+
+You can have more than one base case:
+
+\begin{lean}
+def fib : Nat → Nat
+  | 0     => 0
+  | 1     => 1
+  | n + 2 => fib n + fib (n + 1)
+
+#eval fib 10     -- 55
+\end{lean}
+
+\section{Every function must stop}
+
+What happens if a function would run forever?
+
+\begin{leanfail}
+def forever (n : Nat) : Nat := forever (n + 1) + 1
+\end{leanfail}
+
+Lean refuses. It must see that each recursive call works on something smaller, so that the recursion ends. This is not only about avoiding bugs. Suppose that `forever` were allowed. It would satisfy `forever 0 = forever 1 + 1`, and with slightly more work one could derive `0 = 1`. A logic in which `0 = 1` has a proof is worthless, since everything can then be proved. Termination protects the logic.
+
+When the argument in the recursive call is a direct part of the input, like `n` in `n + 1`, Lean sees by itself that the recursion stops. This is called \term{structural recursion}. Chapter~\ref{ch:wellfounded} shows what to do in harder cases. If you only want to run a program and not prove anything about it, you may also mark it `partial`, and Lean will not ask:
+
+\begin{lean}
+partial def collatz (n : Nat) : List Nat :=
+  if n ≤ 1 then [n]
+  else if n % 2 == 0 then n :: collatz (n / 2)
+  else n :: collatz (3 * n + 1)
+
+#eval collatz 6      -- [6, 3, 10, 5, 16, 8, 4, 2, 1]
+\end{lean}
+
+Nobody knows whether this function stops for every input. That is a famous open problem, so here `partial` is the honest choice.
+
+\section{Lists}
+
+A list is either empty, or an element followed by a list:
+
+\begin{plain}
+inductive List (α : Type) where
+  | nil
+  | cons (head : α) (tail : List α)
+\end{plain}
+
+We write `[]` for the empty list, and `x :: xs` for the element `x` in front of the list `xs`. The notation `[1, 2, 3]` is short for `1 :: 2 :: 3 :: []`.
+
+\begin{lean}
+def nums : List Nat := [3, 1, 4, 1, 5]
+
+#eval 9 :: nums              -- [9, 3, 1, 4, 1, 5]
+#eval nums ++ [2, 6]         -- [3, 1, 4, 1, 5, 2, 6]
+#eval nums.length            -- 5
+#eval nums.reverse           -- [5, 1, 4, 1, 3]
+\end{lean}
+
+Functions on lists follow the shape of the type: one case for `[]`, and one for `x :: xs`, with a recursive call on `xs`.
+
+\begin{lean}
+def sum : List Nat → Nat
+  | []      => 0
+  | x :: xs => x + sum xs
+
+def contains (a : Nat) : List Nat → Bool
+  | []      => false
+  | x :: xs => x == a || contains a xs
+
+#eval sum nums              -- 14
+#eval contains 4 nums       -- true
+\end{lean}
+
+\begin{bridge}
+Lean's `List` is a linked list, not a Python list. Adding at the front is instant, but reaching the 1000th element takes 1000 steps. For fast access by index, use `Array`, written `#[1, 2, 3]`, which behaves like \texttt{std::vector}. Lists are better for learning and for proofs, so we use them most of the time.
+\end{bridge}
+
+\section{Three functions to know: map, filter, fold}
+
+Most list functions follow one of three patterns, and each pattern is a function in the library.
+
+\begin{description}
+\item[\texttt{map}] applies a function to every element.
+\item[\texttt{filter}] keeps the elements that pass a test.
+\item[\texttt{foldl} and \texttt{foldr}] combine all elements into one result.
+\end{description}
+
+\begin{lean}
+#eval nums.map (fun n => n * n)         -- [9, 1, 16, 1, 25]
+#eval nums.filter (fun n => n > 2)      -- [3, 4, 5]
+#eval nums.foldl (fun acc n => acc + n) 0     -- 14
+#eval nums.foldl max 0                  -- 5
+\end{lean}
+
+In `foldl`, the function receives the result so far and the next element; the `0` is the starting value. Combined, they say a lot in one line. Here is the sum of the squares of the odd numbers below 10:
+
+\begin{lean}
+#eval (List.range 10)
+  |>.filter (· % 2 == 1)
+  |>.map (· ^ 2)
+  |>.foldl (· + ·) 0
+\end{lean}
+
+The answer is 165. `List.range 10` is `[0, 1, ..., 9]`, and `|>.filter` passes the value on the left to `filter`.
+
+It is worth writing these functions yourself once:
+
+\begin{lean}
+def myMap (f : Nat → Nat) : List Nat → List Nat
+  | []      => []
+  | x :: xs => f x :: myMap f xs
+
+def myFilter (test : Nat → Bool) : List Nat → List Nat
+  | []      => []
+  | x :: xs => if test x then x :: myFilter test xs else myFilter test xs
+
+#eval myMap (· + 1) nums           -- [4, 2, 5, 2, 6]
+#eval myFilter (· < 4) nums        -- [3, 1, 1]
+\end{lean}
+
+\section{Accumulators}
+
+The function `sum` above leaves an addition waiting for every element. An \term{accumulator} is an extra parameter that carries the result so far:
+
+\begin{lean}
+def sumAcc (acc : Nat) : List Nat → Nat
+  | []      => acc
+  | x :: xs => sumAcc (acc + x) xs
+
+#eval sumAcc 0 nums       -- 14
+\end{lean}
+
+Here the recursive call is the very last thing that happens, so Lean compiles it to a loop that needs no extra memory. This is called \term{tail recursion}. The price is that `sumAcc` is less obviously correct than `sum`. In Chapter~\ref{ch:induction} we will \emph{prove} that the two always agree.
+
+Reversing a list shows the difference even better. The obvious version is slow, because `++` walks through its whole left side every time. The version with an accumulator takes one step per element:
+
+\begin{lean}
+def slowReverse : List Nat → List Nat
+  | []      => []
+  | x :: xs => slowReverse xs ++ [x]
+
+def fastReverse (acc : List Nat) : List Nat → List Nat
+  | []      => acc
+  | x :: xs => fastReverse (x :: acc) xs
+
+#eval slowReverse [1, 2, 3]        -- [3, 2, 1]
+#eval fastReverse [] [1, 2, 3]     -- [3, 2, 1]
+\end{lean}
+
+\section{Recursion on trees}
+
+Every inductive type has its own pattern of recursion. A tree has two subtrees, so there are two recursive calls:
+
+\begin{lean}
+inductive Tree where
+  | leaf
+  | node (left : Tree) (value : Nat) (right : Tree)
+
+namespace Tree
+
+def size : Tree → Nat
+  | leaf       => 0
+  | node l _ r => l.size + 1 + r.size
+
+def toList : Tree → List Nat
+  | leaf       => []
+  | node l v r => l.toList ++ [v] ++ r.toList
+
+-- Insert into a search tree: small values left, large values right.
+def insert (x : Nat) : Tree → Tree
+  | leaf       => node leaf x leaf
+  | node l v r =>
+    if x < v then node (l.insert x) v r
+    else if v < x then node l v (r.insert x)
+    else node l v r
+
+def fromList (xs : List Nat) : Tree :=
+  xs.foldl (fun t x => t.insert x) leaf
+
+end Tree
+
+#eval (Tree.fromList [5, 2, 8, 1, 9, 2]).toList    -- [1, 2, 5, 8, 9]
+\end{lean}
+
+Reading a search tree from left to right gives the values in order. We have written a sorting algorithm, which also removes duplicates, in about twenty lines.
+
+\begin{summary}
+\item A recursive function has a case for each constructor of its input.
+\item Lean accepts a recursive function only if it can see that it stops.
+\item Lists are `[]` or `x :: xs`, and functions on them follow that shape.
+\item `map`, `filter` and `foldl` replace most loops.
+\item Accumulators make recursion as efficient as a loop.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Write `power (b : Nat) : Nat → Nat`, so that `power b n` is $b^n$, by recursion on the exponent. Do not use `^`.
+\end{exercise}
+
+\begin{exercise}
+Write `count (a : Nat) : List Nat → Nat`, the number of times that `a` occurs in a list.
+\end{exercise}
+
+\begin{exercise}
+Write `Tree.depth`, the length of the longest path from the top to a leaf. A leaf has depth 0. You may use `max`.
+\end{exercise}
+
+\begin{exercise}
+Write `applyN`, so that `applyN n f x` applies `f` to `x` exactly `n` times, for every `n`.
+\end{exercise}
+
+\begin{exercise}
+Using only `filter`, `length` and `List.range`, write `isPrime : Nat → Bool`. Hint: a prime has exactly two divisors.
+\end{exercise}

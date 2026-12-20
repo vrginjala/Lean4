@@ -1,0 +1,218 @@
+\chapter{Quantifiers and Equality}
+\label{ch:equality}
+
+The last two chapters treated statements as black boxes. Now we look inside, at statements about numbers and other objects: “for all”, “there exists” and “equals”.
+
+\section{For all}
+
+`∀ x : T, P x` (type \verb|\all|) says that `P x` holds for every `x` of type `T`. A proof is a function, which takes any `x` and returns a proof of `P x`. So you prove it with `intro`, and use it by applying it:
+
+\begin{lean}
+theorem all_le (f : Nat → Nat) (h : ∀ n, f n ≤ n) : f 5 ≤ 5 := by
+  exact h 5
+
+theorem all_swap (P : Nat → Nat → Prop) (h : ∀ a b, P a b) :
+    ∀ b a, P a b := by
+  intro b a
+  exact h a b
+\end{lean}
+
+Here `P : Nat → Prop` would be a \term{predicate}, a property of numbers, and `P : Nat → Nat → Prop` is a relation between two numbers.
+
+A theorem with parameters is the same thing as a “for all” statement. These two lines mean the same:
+
+\begin{lean}
+theorem version1 (n : Nat) : n ≤ n + 1 := by omega
+theorem version2 : ∀ n : Nat, n ≤ n + 1 := by omega
+\end{lean}
+
+\section{There exists}
+
+`∃ x, P x` (type \verb|\ex|) says that some `x` has the property. To prove it, give a concrete \term{witness}, and a proof that it works:
+
+\begin{lean}
+theorem exists_big : ∃ n : Nat, n * n > 50 :=
+  ⟨8, by decide⟩
+
+theorem exists_bigger (n : Nat) : ∃ m, m > n := by
+  exists n + 1
+  omega
+\end{lean}
+
+The tactic `exists n + 1` supplies the witness, and tries to finish with simple means; so in easy cases nothing is left to do, and here a further step may be needed. Writing `refine ⟨n + 1, ?_⟩` does the same without trying anything.
+
+To \emph{use} an existence statement, take it apart. You get some `x`, about which you know only the stated property:
+
+\begin{lean}
+def Even (n : Nat) : Prop := ∃ k, n = 2 * k
+
+theorem even_add (m n : Nat) (hm : Even m) (hn : Even n) :
+    Even (m + n) := by
+  obtain ⟨a, ha⟩ := hm
+  obtain ⟨b, hb⟩ := hn
+  exact ⟨a + b, by omega⟩
+\end{lean}
+
+We know `m = 2 * a` and `n = 2 * b`, and we claim that `a + b` is the right witness for `m + n`. The remaining equation, `m + n = 2 * (a + b)`, is left to `omega`.
+
+“For all” and “exists” interact with negation as you would expect:
+
+\begin{lean}
+theorem not_exists_iff (P : Nat → Prop) :
+    (¬∃ n, P n) ↔ ∀ n, ¬P n := by
+  constructor
+  · intro h n hn
+    exact h ⟨n, hn⟩
+  · intro h ⟨n, hn⟩
+    exact h n hn
+\end{lean}
+
+\section{Equality and rewriting}
+
+Equality has one basic proof, `rfl : a = a`. It proves everything that is true by computing both sides.
+
+To \emph{use} an equality, \term{rewrite} with it. If `h : a = b`, then `rw [h]` replaces every `a` in the goal by `b`:
+
+\begin{lean}
+theorem rewrite_once (a b c : Nat) (h : a = b) (h' : b = c) :
+    a + 1 = c + 1 := by
+  rw [h, h']
+\end{lean}
+
+The goal begins as `a + 1 = c + 1`. After `rw [h]` it is `b + 1 = c + 1`, and after `rw [h']` it is `c + 1 = c + 1`. Then `rw` tries `rfl` by itself, and the proof is complete.
+
+You can rewrite with any theorem that states an equality. Lean finds values for its variables by matching:
+
+\begin{lean}
+theorem shuffle (a b c : Nat) : a + b + c = a + c + b := by
+  rw [Nat.add_assoc, Nat.add_comm b c, ← Nat.add_assoc]
+\end{lean}
+
+Step by step:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Rewriting with & gives the goal \\
+\midrule
+`Nat.add_assoc` & `a + (b + c) = a + c + b` \\
+`Nat.add_comm b c` & `a + (c + b) = a + c + b` \\
+`← Nat.add_assoc` & `a + c + b = a + c + b` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The arrow `←` (type \verb|\l|) uses an equation from right to left. We wrote `Nat.add_comm b c`, with its arguments, to say \emph{which} sum to turn around. Without them, `rw` takes the first sum that it finds, which may not be the one you want.
+
+To rewrite in an assumption instead of the goal, add `at`:
+
+\begin{lean}
+theorem rewrite_at (a b : Nat) (h : a = b) (h2 : a * a = 49) :
+    b * b = 49 := by
+  rw [h] at h2
+  exact h2
+\end{lean}
+
+\begin{warning}[When rw fails]
+“Did not find an occurrence of the pattern” means that the left side of your equation does not appear in the goal \emph{exactly as written}. Compare them character by character. Frequent reasons: a definition needs to be unfolded first, or the grouping of a sum is different from what you think, since `a + b + c` means `(a + b) + c`.
+\end{warning}
+
+If one side of `h : a = b` is a variable, `subst h` removes that variable altogether, by replacing it everywhere. And if two sides are applications of the same function, `congr` reduces the goal to equality of the arguments.
+
+\section{Calculations}
+
+A long chain of rewrites is hard to read. `calc` presents it as on paper, with a reason for each step:
+
+\begin{lean}
+theorem square_sum (a b : Nat) :
+    (a + b) * (a + b) = a * a + 2 * (a * b) + b * b := by
+  calc (a + b) * (a + b)
+      = a * (a + b) + b * (a + b)       := by rw [Nat.add_mul]
+    _ = a * a + a * b + (b * a + b * b) := by rw [Nat.mul_add, Nat.mul_add]
+    _ = a * a + a * b + (a * b + b * b) := by rw [Nat.mul_comm b a]
+    _ = a * a + 2 * (a * b) + b * b     := by omega
+\end{lean}
+
+The underscore stands for the previous right-hand side. The steps may mix `=`, `<` and `≤`, and Lean works out what follows from the whole chain:
+
+\begin{lean}
+theorem mixed (a b c : Nat) (h1 : a < b) (h2 : b ≤ c) : a < c + 1 := by
+  calc a < b     := h1
+    _ ≤ c        := h2
+    _ < c + 1    := Nat.lt_succ_self c
+\end{lean}
+
+\section{Equality of functions}
+
+Two functions are equal if they give the same result for every input. This principle is called \term{function extensionality}, and the tactic is `funext`:
+
+\begin{lean}
+theorem same_function : (fun n : Nat => n + n) = (fun n => 2 * n) := by
+  funext n
+  omega
+\end{lean}
+
+There is something to appreciate here. No test can show that two functions on all natural numbers are equal. The proof takes two lines.
+
+\section{Two kinds of equality}
+
+Some equations hold by computation alone, and `rfl` proves them. Others are true, but need an argument:
+
+\begin{lean}
+theorem add_zero' (n : Nat) : n + 0 = n := rfl
+\end{lean}
+
+\begin{leanfail}
+theorem zero_add' (n : Nat) : 0 + n = n := rfl
+\end{leanfail}
+
+Why the difference? Addition is defined by recursion on its \emph{second} argument: `n + 0` is `n`, and `n + (m + 1)` is `(n + m) + 1`. So Lean can simplify `n + 0` immediately. But in `0 + n` the second argument is an unknown `n`, so the computation is stuck.
+
+Equations of the first kind are called \term{definitional}. Lean uses them silently, everywhere. Those of the second kind must be proved, and the proof of `0 + n = n` needs a new idea: induction, the subject of the next chapter.
+
+\begin{summary}
+\item Prove `∀` with `intro`; use it by applying it to a value.
+\item Prove `∃` with a witness; use it with `obtain`.
+\item `rw [h]` replaces the left side of `h` by the right side; `← h` goes the other way.
+\item `calc` writes a chain of steps, with reasons.
+\item `rfl` proves what is true by computation.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_exists_or (P Q : Nat → Prop) :
+    (∃ n, P n ∨ Q n) ↔ (∃ n, P n) ∨ (∃ n, Q n) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Use only `rw`:
+\begin{lean}
+theorem ex_rw (a b c d : Nat) (h1 : a = b + c) (h2 : c = d) : a = d + b := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_even_mul (m n : Nat) (hm : Even m) : Even (m * n) := by
+  sorry
+\end{lean}
+Hint: `Nat.mul_assoc`.
+\end{exercise}
+
+\begin{exercise}
+Write the proof of `rewrite_once` as a `calc`.
+\end{exercise}
+
+\begin{exercise}
+There is a person such that, if that person is drinking, then everybody is drinking. Prove this famous puzzle:
+\begin{lean}
+theorem ex_drinker (P : Nat → Prop) : ∃ x, (P x → ∀ y, P y) := by
+  sorry
+\end{lean}
+Hint: start with `by_cases h : ∃ x, ¬P x`.
+\end{exercise}

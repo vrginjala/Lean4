@@ -1,0 +1,21 @@
+# Project file for Lake, Lean's build tool (like CMakeLists.txt or pyproject.toml).
+name = "Lean4Learning"
+defaultTargets = ["Lessons"]
+
+# The library this project depends on. The version must match lean-toolchain.
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.37.1"
+
+# The lesson files. `lake build` checks all of them.
+[[lean_lib]]
+name = "Lessons"
+roots = ["Hello", "Theorems", "Advanced", "Expert", "WithMathlib", "MathlibAdvanced", "MathlibExpert"]
+
+# The exercises of the online book "Mathematics in Lean" (folder MIL).
+# Not a default target, so plain `lake build` still checks only the lessons.
+[[lean_lib]]
+name = "MIL"
+globs = ["MIL.Common"]
+leanOptions = { pp.unicode.fun = true, autoImplicit = false, relaxedAutoImplicit = false }

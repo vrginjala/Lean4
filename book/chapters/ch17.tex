@@ -1,0 +1,220 @@
+\chapter{Projects and Mathlib}
+\label{ch:mathlib}
+
+Until now, a single file and Lean itself were enough. For mathematics you want \term{Mathlib}, a library to which hundreds of people have contributed. It covers algebra, analysis, topology, number theory, probability, and much else. This chapter sets it up, and teaches the skill that matters most from here on: finding things in it.
+
+\section{Projects and Lake}
+
+A Lean project is a folder that is managed by \term{Lake}, Lean's build tool. The most convenient way to create one with Mathlib is the VS Code extension: click the $\forall$ symbol, and choose \emph{New Project}, then \emph{Create Project Using Mathlib}. From the terminal:
+
+\begin{plain}
+lake +leanprover-community/mathlib4:lean-toolchain new my_project math
+cd my_project
+lake exe cache get
+\end{plain}
+
+\begin{warning}[Plan for the download]
+Mathlib needs several gigabytes of disk space, and the Lean toolchain needs a few more. `lake exe cache get` downloads a compiled version. Without it, your computer would compile Mathlib itself, which takes hours. If you see many lines with “Building Mathlib\dots”, stop, and run that command.
+\end{warning}
+
+The important files are:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+File & Purpose \\
+\midrule
+\texttt{lakefile.toml} & name of the project, and the libraries it uses \\
+\texttt{lean-toolchain} & the exact version of Lean \\
+\texttt{lake-manifest.json} & the exact versions of all libraries \\
+\texttt{.lake/} & downloaded and compiled files; can be recreated \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Mathlib changes every day, and each version fits one version of Lean. So change the two together, or not at all.
+
+\begin{bridge}
+Lake plays the role of \texttt{pip} and \texttt{venv}, or of CMake and a package manager. The manifest is the lock file.
+\end{bridge}
+
+In VS Code, always open the \emph{folder} of the project, not a single file. To check a file or the project from the terminal:
+
+\begin{plain}
+lake env lean MyFile.lean
+lake build
+\end{plain}
+
+\section{A first file}
+
+\begin{lean}
+import Mathlib
+
+example (a b : ℝ) : (a + b) ^ 2 = a ^ 2 + 2 * a * b + b ^ 2 := by
+  ring
+\end{lean}
+
+`import Mathlib` makes everything available. The new things here are `ℝ` (type \verb|\R|), the type of real numbers, and the tactic `ring`, which proves identities in algebra.
+
+Mathlib writes `ℕ`, `ℤ`, `ℚ`, `ℝ` and `ℂ` for the number systems (type \verb|\N|, \verb|\Z| and so on). `ℕ` is the same as `Nat`, and `ℤ` is the same as `Int`.
+
+\section{How theorems are named}
+
+Names in Mathlib follow a system. They describe the \emph{statement}, so you can often guess them:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Name & Statement & Reading \\
+\midrule
+`add_comm` & `a + b = b + a` & addition commutes \\
+`mul_pos` & `0 < a → 0 < b → 0 < a * b` & a product is positive \\
+`lt_of_le_of_lt` & `a ≤ b → b < c → a < c` & “lt” \emph{from} “le” and “lt” \\
+`sub_nonneg` & `0 ≤ a - b ↔ b ≤ a` & a difference is not negative \\
+`abs_mul` & `|a * b| = |a| * |b|` & absolute value of a product \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The conclusion comes first, and the assumptions follow after `of`. Some common words:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+`le`, `lt` & $\le$, $<$ & `pos`, `neg` & $> 0$, $< 0$ (or minus) \\
+`nonneg` & $\ge 0$ & `ne_zero` & $\ne 0$ \\
+`add`, `sub` & sum, difference & `mul`, `div` & product, quotient \\
+`sq`, `pow` & square, power & `inv` & inverse \\
+`comm`, `assoc` & order, grouping & `iff` & equivalence \\
+`mem` & $\in$ & `dvd` & divides \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Finding a theorem}
+
+There are five ways, and you should know them all.
+
+\begin{enumerate}
+\item \textbf{Ask Lean.} Put `exact?` where you need a proof. Make the statement as simple as possible first, by isolating it in a `have`.
+\item \textbf{Guess the name}, and use autocompletion. Type `mul_le` and look at what the editor offers.
+\item \textbf{Loogle}, at \url{https://loogle.lean-lang.org}, searches by shape. The query \texttt{Real.sqrt \_ * Real.sqrt \_} finds all theorems about products of square roots.
+\item \textbf{Search in ordinary language}, for instance at \url{https://leansearch.net}. Try “continuous function on a compact set attains its maximum”.
+\item \textbf{Browse} the documentation, at \url{https://leanprover-community.github.io/mathlib4_docs}. Neighbouring theorems are often what you need.
+\end{enumerate}
+
+Once you have a name, `#check` shows the statement:
+
+\begin{lean}
+#check mul_pos
+#check @lt_of_le_of_lt
+\end{lean}
+
+Here is an example of the whole process. We want:
+
+\begin{lean}
+example (x y : ℝ) (hx : 0 ≤ x) (hxy : x ≤ y) : √x ≤ √y := by
+  exact Real.sqrt_le_sqrt hxy
+\end{lean}
+
+You might guess that the conclusion, “sqrt is at most sqrt”, leads to the name `sqrt_le_sqrt`. Or `exact?` tells you. Lean's linter also notices that `hx` is not needed. Looking at which assumptions were used teaches you something about the theorem.
+
+\section{Reading a Mathlib statement}
+
+Statements in Mathlib are as general as possible, which makes them look intimidating:
+
+\begin{plain}
+theorem mul_pos {α : Type u_1} [MulZeroClass α] {a b : α}
+  [Preorder α] [PosMulStrictMono α]
+  (ha : 0 < a) (hb : 0 < b) : 0 < a * b
+\end{plain}
+
+Read it from the end: the conclusion first, then the assumptions in round brackets. The square brackets list which structure `α` must have. You can mostly ignore them, as Lean checks by itself that `ℝ` or `ℤ` qualifies. They are the reason why this one theorem works for all ordered number systems.
+
+\section{Casts between number systems}
+
+In mathematics, the natural number 2 \emph{is} a real number. In Lean, `ℕ` and `ℝ` are different types, and a conversion function, a \term{cast}, connects them. Lean inserts it where it is needed, and shows it as an arrow `↑`:
+
+\begin{lean}
+example (n : ℕ) (x : ℝ) (h : x = n + 1) : x - 1 = n := by
+  rw [h]
+  ring
+\end{lean}
+
+Sometimes casts stand in the way. Then use:
+
+\begin{itemize}
+\item `push_cast`: move casts inwards, so `↑(a + b)` becomes `↑a + ↑b`.
+\item `norm_cast`: move casts outwards, and remove them where possible.
+\item `exact_mod_cast h`: use `h`, up to casts.
+\end{itemize}
+
+\begin{lean}
+example (a b : ℕ) (h : a ≤ b) : (a : ℝ) ≤ b := by
+  exact_mod_cast h
+
+example (a b : ℕ) : ((a + b : ℕ) : ℝ) = a + b := by
+  push_cast
+  rfl
+\end{lean}
+
+\begin{warning}[Subtraction and division do not commute with casts]
+For `a b : ℕ`, the number `((a - b : ℕ) : ℝ)` is not always `(a : ℝ) - b`, since subtraction in `ℕ` stops at zero. The same holds for division. Convert to `ℝ` or `ℤ` \emph{before} you subtract or divide.
+\end{warning}
+
+\section{New tactics for logic}
+
+Mathlib adds some comfort for logic as well:
+
+\begin{lean}
+-- by_contra: assume the opposite. push Not: move a negation inwards.
+example (f : ℕ → ℕ) (h : ¬∃ n, f n > 10) : ∀ n, f n ≤ 10 := by
+  push Not at h
+  exact h
+
+-- use: give a witness.
+example : ∃ x : ℝ, x ^ 2 = 9 := by
+  use 3
+  norm_num
+
+-- tauto: pure logic.
+example (P Q R : Prop) : (P → Q) → (¬Q → R) → (¬P ∨ Q) ∨ R := by
+  tauto
+\end{lean}
+
+`push Not` is particularly valuable. The negation of “for all `ε` there is a `δ` such that \dots” is tedious to write by hand, and easy to get wrong.
+
+\begin{summary}
+\item Lake manages projects; run `lake exe cache get` after creating one.
+\item Names describe statements: conclusion first, assumptions after `of`.
+\item `exact?`, autocompletion and Loogle find theorems.
+\item `push_cast`, `norm_cast` and `exact_mod_cast` deal with conversions.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Guess the names of the theorems, and check them with `#check`: (a) `a * b = b * a`; (b) `0 ≤ a → 0 ≤ b → 0 ≤ a + b`; (c) `a < b → a ≤ b`.
+\end{exercise}
+
+\begin{exercise}
+Find a one-line proof with `exact?`:
+\begin{lean}
+theorem ex_abs (a b : ℝ) : |a + b| ≤ |a| + |b| := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_cast (a b : ℕ) (h : (a : ℝ) + 1 < b) : a + 1 < b := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_push (f : ℝ → ℝ) (h : ¬∀ x, ∃ y, f y > x) : ∃ x, ∀ y, f y ≤ x := by
+  sorry
+\end{lean}
+\end{exercise}

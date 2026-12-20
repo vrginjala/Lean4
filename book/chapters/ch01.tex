@@ -1,0 +1,177 @@
+\chapter{Getting Started}
+\label{ch:start}
+
+Lean is two things at once. It is a \term{programming language}, in the same family as Haskell and OCaml, that compiles to fast native code. It is also a \term{proof assistant}: you can state a mathematical fact in it, write a proof, and have the computer check every step.
+
+These are not two separate modes. In Lean, a proof is a kind of program, and checking a proof is the same thing as type checking. This book teaches both sides, and the surprising bridge between them.
+
+\section{Why learn Lean?}
+
+\begin{description}
+\item[Certainty.] A test checks one input. A proof covers all of them. If you prove in Lean that your sorting function sorts, it sorts every list that could ever exist.
+\item[Mathematics.] Lean's library, Mathlib, contains a large part of an undergraduate mathematics degree and much beyond it, all checked by computer.
+\item[Clear thinking.] Lean does not accept “it is obvious that”. Learning to satisfy it teaches you exactly what a proof is.
+\item[Good programming.] Even if you never prove anything, Lean has a modern type system that catches many mistakes before the program runs.
+\end{description}
+
+\section{Installing Lean}
+
+The easiest route is through Visual Studio Code:
+
+\begin{enumerate}
+\item Install Visual Studio Code from \url{https://code.visualstudio.com}.
+\item In its Extensions panel, search for \textbf{Lean 4} and install it.
+\item Follow the setup guide that the extension opens. It installs \texttt{elan}, the tool that downloads and manages versions of Lean.
+\end{enumerate}
+
+To check that it worked, open a terminal and type:
+
+\begin{plain}
+lean --version
+\end{plain}
+
+You should see a version number that starts with 4. The examples in this book were checked with Lean 4.37.1. Other recent versions should behave almost identically.
+
+You can also try Lean without installing anything, in your browser, at \url{https://live.lean-lang.org}.
+
+\section{Your first program}
+
+Create a file called `Hello.lean` with this content:
+
+\begin{lean}
+def main : IO Unit :=
+  IO.println "Hello, world!"
+\end{lean}
+
+Run it from a terminal:
+
+\begin{plain}
+lean --run Hello.lean
+\end{plain}
+
+It prints `Hello, world!`. Let us read it piece by piece.
+
+\begin{itemize}
+\item `def` introduces a definition. Here we define something called `main`, which is where a program starts.
+\item `: IO Unit` is its type. `IO` means that it interacts with the outside world, and `Unit` means that it returns nothing interesting.
+\item `:=` means “is defined to be”.
+\item `IO.println` prints one line of text.
+\end{itemize}
+
+\begin{bridge}
+`main : IO Unit` plays the role of \texttt{void main()} in C. Unlike C or Python, Lean records in the \emph{type} that this code has side effects. A function whose type does not mention `IO` cannot print, read files, or do anything except compute its result.
+\end{bridge}
+
+\section{Talking to Lean while you write}
+
+You will rarely run whole programs while learning. Instead, you ask Lean questions inside the file, with commands that begin with `#`:
+
+\begin{lean}
+#eval 2 + 3 * 4              -- 14
+#eval "Lean" ++ " " ++ "4"   -- "Lean 4"
+#check 2 + 3                 -- 2 + 3 : Nat
+\end{lean}
+
+`#eval` computes a value. `#check` shows the type of an expression without computing it. In VS Code, the answer appears beside the line, or in the \term{InfoView} panel when your cursor is on it.
+
+In this book, the text after `--` on such a line shows what Lean answers. Anything after `--` is a comment, and Lean ignores it. Longer comments go between `/-` and `-/`:
+
+\begin{lean}
+-- A comment until the end of the line.
+
+/- A comment that
+   covers several lines. -/
+\end{lean}
+
+\begin{tip}[The InfoView is your best friend]
+Keep the InfoView open all the time (in VS Code: Ctrl+Shift+Enter, or Cmd+Shift+Enter on a Mac). When you write proofs, it shows what you know and what is left to prove at the position of your cursor. Reading proofs without it is like debugging without seeing your variables.
+\end{tip}
+
+\section{Your first proof}
+
+Here is a fact, and its proof:
+
+\begin{lean}
+theorem two_plus_two : 2 + 2 = 4 := rfl
+\end{lean}
+
+It has the same shape as a definition: a name, a colon, a type, `:=`, and a value. The “type” is the statement `2 + 2 = 4`, and the “value” is the proof, `rfl`. The name is short for \emph{reflexivity}, the rule that everything equals itself. Lean computes both sides, gets 4 twice, and accepts.
+
+What if we claim something false?
+
+\begin{leanfail}
+theorem two_plus_two_wrong : 2 + 2 = 5 := rfl
+\end{leanfail}
+
+Lean reports an error, because the two sides do not compute to the same value. In this book, code with a red bar, like this, is code that Lean rejects on purpose.
+
+Here is a more interesting statement, about \emph{all} natural numbers:
+
+\begin{lean}
+theorem add_flip (a b : Nat) : a + b = b + a := by
+  omega
+\end{lean}
+
+The word `by` starts \term{tactic mode}, where we give Lean instructions for building a proof. The tactic `omega` is a small robot that solves problems about adding and comparing whole numbers. From Chapter~\ref{ch:prop} onwards you will learn what happens inside, and how to write proofs when no robot can help.
+
+\section{How do I know that it is proved?}
+
+If Lean shows no error and no warning on a theorem, it is proved. There is no other condition and nothing more to run.
+
+There is one special word to know. `sorry` stands for a missing proof. Lean accepts it, but with a warning:
+
+\begin{lean}
+theorem todo (n : Nat) : n < n + 1 := by
+  sorry
+\end{lean}
+
+The message is “declaration uses `sorry`”. This is useful while you work, because it lets you postpone a difficult part. A finished proof never contains it. The exercises in this book use `sorry` to mark what you should fill in.
+
+To be extra careful, ask Lean what a theorem depends on:
+
+\begin{lean}
+#print axioms add_flip
+\end{lean}
+
+If the answer mentions `sorryAx`, something is unfinished. Lean's three standard axioms are fine. They are called `propext`, `Classical.choice` and `Quot.sound`.
+
+\section{How to use this book}
+
+The book has four parts.
+
+\begin{description}
+\item[Part I] teaches Lean as a programming language. No proofs are needed.
+\item[Part II] teaches logic and proof, from the simplest “if\dots then” to induction and automation.
+\item[Part III] joins the two: you will prove programs correct, and write your own small tactics.
+\item[Part IV] introduces Mathlib, and does real mathematics with it.
+\end{description}
+
+If you mainly want mathematics, read Chapters 1 to 5 quickly, then Part II carefully, then Part IV. Parts I to III need only Lean itself. Part IV needs Mathlib, and Chapter~\ref{ch:mathlib} explains how to set it up.
+
+Type the examples in yourself, change them, and break them. Reading the error messages is part of learning the language. Every chapter ends with exercises, and Appendix~\ref{app:solutions} has solutions.
+
+\begin{summary}
+\item Lean is a programming language and a proof checker in one.
+\item `def` defines things, `#eval` computes, and `#check` shows types.
+\item A theorem is proved when Lean gives no error and no `sorry` warning.
+\item The InfoView shows you what Lean is thinking.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Use `#eval` to compute $17 \times 23$, and `2 ^ 100`. What do you notice about the size of the second answer?
+\end{exercise}
+
+\begin{exercise}
+Change the first program so that it prints two lines. Hint: write `do` after `:=`, then one `IO.println` on each following line, indented by the same amount.
+\end{exercise}
+
+\begin{exercise}
+Replace each `sorry` by a proof. Both can be done with one word that you have seen.
+
+\begin{lean}
+theorem ex_mul : 6 * 7 = 42 := sorry
+theorem ex_lt (n : Nat) : n < n + 5 := by sorry
+\end{lean}
+\end{exercise}

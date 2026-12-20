@@ -1,0 +1,249 @@
+\chapter{Case Study: A Verified Compiler}
+\label{ch:compiler}
+
+This chapter puts everything together in one larger example. We define a small programming language, an optimizer for it, and a compiler to a simple machine. Then we prove that neither the optimizer nor the compiler ever changes the meaning of a program.
+
+This is a miniature of real projects. CompCert, a C compiler used for critical software, was verified in the proof assistant Rocq with the same ideas.
+
+\section{The language}
+
+Our language has numbers, variables, addition, multiplication, and a conditional that tests for zero. Programs are trees:
+
+\begin{lean}
+inductive Expr where
+  | num (n : Nat)
+  | var (x : String)
+  | add (a b : Expr)
+  | mul (a b : Expr)
+  | ifZero (c t e : Expr)
+deriving Repr
+\end{lean}
+
+What does a program mean? It depends on the values of the variables. An \term{environment} assigns a number to each name, and the function `eval` computes the value:
+
+\begin{lean}
+def Env := String → Nat
+
+def eval (env : Env) : Expr → Nat
+  | .num n        => n
+  | .var x        => env x
+  | .add a b      => eval env a + eval env b
+  | .mul a b      => eval env a * eval env b
+  | .ifZero c t e => if eval env c = 0 then eval env t else eval env e
+
+def example1 : Expr :=
+  .add (.mul (.num 2) (.var "x")) (.ifZero (.num 0) (.num 5) (.var "y"))
+
+def env1 : Env := fun name => if name == "x" then 10 else 0
+
+#eval eval env1 example1     -- 25
+\end{lean}
+
+We call this the \term{semantics} of the language. It is the specification for everything that follows.
+
+\section{An optimizer}
+
+`0 + e` can be replaced by `e`, and `2 * 3` by `6`. We write a \emph{smart constructor} for each operation, which looks for such opportunities:
+
+\begin{lean}
+def mkAdd : Expr → Expr → Expr
+  | .num a, .num b => .num (a + b)
+  | .num 0, e      => e
+  | e,      .num 0 => e
+  | a,      b      => .add a b
+
+def mkMul : Expr → Expr → Expr
+  | .num a, .num b => .num (a * b)
+  | .num 1, e      => e
+  | e,      .num 1 => e
+  | a,      b      => .mul a b
+
+def mkIfZero : Expr → Expr → Expr → Expr
+  | .num n, t, e => if n = 0 then t else e
+  | c,      t, e => .ifZero c t e
+
+def optimize : Expr → Expr
+  | .num n        => .num n
+  | .var x        => .var x
+  | .add a b      => mkAdd (optimize a) (optimize b)
+  | .mul a b      => mkMul (optimize a) (optimize b)
+  | .ifZero c t e => mkIfZero (optimize c) (optimize t) (optimize e)
+\end{lean}
+
+On our example, the conditional disappears, because its condition is known:
+
+\begin{lean}
+example : optimize example1 =
+    .add (.mul (.num 2) (.var "x")) (.num 5) := rfl
+\end{lean}
+
+\begin{leanfail}
+example : optimize example1 = example1 := rfl
+\end{leanfail}
+
+Is the optimizer right? We must show that each smart constructor behaves like the plain one:
+
+\begin{lean}
+theorem eval_mkAdd (env : Env) (a b : Expr) :
+    eval env (mkAdd a b) = eval env a + eval env b := by
+  unfold mkAdd
+  split <;> simp [eval]
+
+theorem eval_mkMul (env : Env) (a b : Expr) :
+    eval env (mkMul a b) = eval env a * eval env b := by
+  unfold mkMul
+  split <;> simp [eval]
+
+theorem eval_mkIfZero (env : Env) (c t e : Expr) :
+    eval env (mkIfZero c t e) =
+      if eval env c = 0 then eval env t else eval env e := by
+  unfold mkIfZero
+  split
+  · exact apply_ite (eval env) _ _ _
+  · rfl
+\end{lean}
+
+(The library lemma `apply_ite` says that a function can be moved inside an `if`.) With these lemmas, the main theorem is a routine induction:
+
+\begin{lean}
+theorem optimize_correct (env : Env) (e : Expr) :
+    eval env (optimize e) = eval env e := by
+  induction e with
+  | num n => rfl
+  | var x => rfl
+  | add a b iha ihb => rw [optimize, eval_mkAdd, iha, ihb, eval]
+  | mul a b iha ihb => rw [optimize, eval_mkMul, iha, ihb, eval]
+  | ifZero c t e ihc iht ihe =>
+    rw [optimize, eval_mkIfZero, ihc, iht, ihe, eval]
+\end{lean}
+
+Every program, with every environment, has the same value after optimization. If you add a wrong rule, such as replacing `e * 0` by `e`, then the proof of `eval_mkMul` fails, and shows you the faulty case.
+
+\section{The machine}
+
+Our target is a stack machine. An instruction may push something on the stack, or replace the two topmost values by a result. For the conditional, we keep things simple: the instruction `choose` takes three values from the stack.
+
+\begin{lean}
+inductive Instr where
+  | push (n : Nat)
+  | load (x : String)
+  | add
+  | mul
+  | choose
+deriving Repr
+
+def step (env : Env) : Instr → List Nat → Option (List Nat)
+  | .push n, stack               => some (n :: stack)
+  | .load x, stack               => some (env x :: stack)
+  | .add,    b :: a :: stack     => some ((a + b) :: stack)
+  | .mul,    b :: a :: stack     => some ((a * b) :: stack)
+  | .choose, e :: t :: c :: stack =>
+      some ((if c = 0 then t else e) :: stack)
+  | _,       _                   => none
+
+def run (env : Env) : List Instr → List Nat → Option (List Nat)
+  | [],      stack => some stack
+  | i :: is, stack => do
+    let stack' ← step env i stack
+    run env is stack'
+\end{lean}
+
+A real machine can get stuck: adding needs two values on the stack. So `step` returns an `Option`, and `none` means a crash. We will prove that compiled programs never crash.
+
+\section{The compiler}
+
+To compile `a + b`, compile `a`, then `b`, then add. The machine leaves the value of each part on the stack:
+
+\begin{lean}
+def compile : Expr → List Instr
+  | .num n        => [.push n]
+  | .var x        => [.load x]
+  | .add a b      => compile a ++ compile b ++ [.add]
+  | .mul a b      => compile a ++ compile b ++ [.mul]
+  | .ifZero c t e => compile c ++ compile t ++ compile e ++ [.choose]
+
+#eval run env1 (compile example1) []     -- some [25]
+\end{lean}
+
+It computes both branches of a conditional, and then throws one away. This is wasteful, but harmless, because evaluation in our language has no side effects and always stops.
+
+\section{The correctness proof}
+
+We want: running the compiled program on an empty stack leaves exactly the value of the expression.
+
+\begin{plain}
+run env (compile e) [] = some [eval env e]
+\end{plain}
+
+An attempt by induction gets stuck immediately. When `b` runs, in `a + b`, the stack is not empty any more, as it holds the value of `a`; and more instructions follow. You have seen this problem in Section~\ref{sec:generalizing}. The statement must be \emph{generalized}, to any stack, and any instructions that follow:
+
+\begin{lean}
+theorem run_compile (env : Env) (e : Expr) (rest : List Instr)
+    (stack : List Nat) :
+    run env (compile e ++ rest) stack =
+      run env rest (eval env e :: stack) := by
+  induction e generalizing rest stack with
+  | num n => rfl
+  | var x => rfl
+  | add a b iha ihb =>
+    simp [compile, iha, ihb, run, step, eval]
+  | mul a b iha ihb =>
+    simp [compile, iha, ihb, run, step, eval]
+  | ifZero c t e ihc iht ihe =>
+    simp [compile, ihc, iht, ihe, run, step, eval]
+\end{lean}
+
+In words: compiled code for `e`, whatever comes after it and whatever is on the stack, has the effect of pushing the value of `e`. Once the right statement is found, the proof is almost automatic. The thinking went into the statement.
+
+\begin{lean}
+theorem compile_correct (env : Env) (e : Expr) :
+    run env (compile e) [] = some [eval env e] := by
+  have h := run_compile env e [] []
+  simpa [run] using h
+\end{lean}
+
+This also settles the question of crashes, as the result is always `some`.
+
+\section{The whole pipeline}
+
+\begin{lean}
+def build (e : Expr) : List Instr := compile (optimize e)
+
+theorem build_correct (env : Env) (e : Expr) :
+    run env (build e) [] = some [eval env e] := by
+  rw [build, compile_correct, optimize_correct]
+
+#eval (compile example1).length     -- 8
+#eval (build example1).length       -- 5
+\end{lean}
+
+The final proof just chains the two theorems. This is a great strength of verified software: correct components compose. You may now change the optimizer as you please. As long as `optimize_correct` still goes through, `build_correct` needs no change.
+
+\section{What exactly did we prove?}
+
+It is worth being precise. We proved that the \emph{model} of the machine, given by `step` and `run`, behaves as `eval` says. We did not prove anything about a physical processor. We also trust that `eval` describes the language that we had in mind. Every verification has such a boundary. The gain is that it is small, explicit, and easy to inspect, compared with the code that it covers.
+
+\begin{summary}
+\item A semantics, here `eval`, is the specification of a language.
+\item Split an optimizer into smart constructors, with one lemma each.
+\item Generalize the compiler theorem over the rest of the program and the stack.
+\item Verified components can be composed without looking inside.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Write `size : Expr → Nat`, which counts the nodes of an expression, and prove that `mkAdd` never makes it larger: `size (mkAdd a b) ≤ size a + size b + 1`.
+\end{exercise}
+
+\begin{exercise}
+Write `swapAdd : Expr → Expr`, which exchanges the two sides of every addition, everywhere in the expression. Prove that it preserves the meaning.
+\end{exercise}
+
+\begin{exercise}
+Write `usesVar : String → Expr → Bool`. Prove that if `x` does not occur in an expression, its value does not depend on `x`:
+\begin{plain}
+usesVar x e = false →
+  eval (fun y => if y = x then n else env y) e = eval env e
+\end{plain}
+\end{exercise}

@@ -1,0 +1,33 @@
+\chapter*{Preface}
+\addcontentsline{toc}{chapter}{Preface}
+\markboth{PREFACE}{PREFACE}
+
+This book teaches Lean 4 from the beginning. It is for programmers who are curious about proofs, for students of mathematics who are curious about computers, and for everyone who has wondered what it means to be \emph{certain}.
+
+You should have written some programs before, in any language. Comparisons with Python and C++ appear in boxes, and you can skip them if you do not know these languages. No experience with formal logic is needed. Part IV uses some mathematics from school and the first year at university.
+
+\section*{About the code}
+
+Every piece of Lean code in this book was extracted from the text and compiled, with Lean 4.37.1 and the matching version of Mathlib. Three kinds of boxes appear:
+
+\begin{lean}
+-- A blue bar: Lean accepts this code.
+example : 1 + 1 = 2 := rfl
+\end{lean}
+
+\begin{leanfail}
+-- A red bar: Lean rejects this code, on purpose.
+example : 1 + 1 = 3 := rfl
+\end{leanfail}
+
+\begin{plain}
+A thin frame: terminal commands, messages, and patterns of syntax.
+\end{plain}
+
+The examples in a chapter build on each other, so type them into one file per chapter. Different chapters are independent, and may define the same name differently. In Part IV, the first line of every file is `import Mathlib`.
+
+In comments after `#eval` and `#check`, we show what Lean prints. This has been verified automatically as well.
+
+\section*{A word of encouragement}
+
+Learning Lean can be frustrating at first. The computer is stubborn, and it has no interest in your good intentions. But it is also endlessly patient, and the moment when the last error disappears, and you \emph{know} that your proof is right, is a joy that never quite wears off. Be patient with yourself, take small steps, and do the exercises.

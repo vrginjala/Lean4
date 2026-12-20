@@ -1,0 +1,247 @@
+\chapter{Polymorphism and Type Classes}
+\label{ch:classes}
+
+The list functions of the last chapter only work for lists of natural numbers. But reversing a list has nothing to do with numbers. This chapter shows how to write code once and use it for many types.
+
+\section{Types as parameters}
+
+In Lean, a type is a value like any other, so it can be a parameter. The type of `Nat` is called `Type`:
+
+\begin{lean}
+#check Nat            -- Nat : Type
+#check List Nat       -- List Nat : Type
+
+def identity (α : Type) (x : α) : α := x
+
+#eval identity Nat 5            -- 5
+#eval identity String "hi"      -- "hi"
+\end{lean}
+
+The first argument is a type, and the types of the other parameters depend on it. But writing `Nat` is tedious, since Lean could work it out from `5`. With \emph{braces} instead of parentheses, it does:
+
+\begin{lean}
+def identity' {α : Type} (x : α) : α := x
+
+#eval identity' 5         -- 5
+#eval identity' "hi"      -- "hi"
+\end{lean}
+
+Such a parameter is called \term{implicit}. Now we can write our list functions for every type at once:
+
+\begin{lean}
+def reverse {α : Type} : List α → List α
+  | []      => []
+  | x :: xs => reverse xs ++ [x]
+
+def mapList {α β : Type} (f : α → β) : List α → List β
+  | []      => []
+  | x :: xs => f x :: mapList f xs
+
+#eval reverse ["a", "b", "c"]             -- ["c", "b", "a"]
+#eval mapList String.length ["one", "three"]    -- [3, 5]
+\end{lean}
+
+If you ever need to give an implicit argument yourself, name it, or use `@` to make all of them explicit:
+
+\begin{lean}
+#eval identity' (α := Int) 5     -- 5
+#eval @identity' Int 5           -- 5
+\end{lean}
+
+\begin{bridge}
+This is like \texttt{template <typename T>} in C++, with the template argument deduced. An important difference is \emph{when} it is checked. A C++ template is checked each time it is used, and errors appear deep inside it. Lean checks a generic function once, when you define it.
+\end{bridge}
+
+Data types can have parameters too:
+
+\begin{lean}
+inductive Tree (α : Type) where
+  | leaf
+  | node (left : Tree α) (value : α) (right : Tree α)
+
+def Tree.map {α β : Type} (f : α → β) : Tree α → Tree β
+  | leaf       => leaf
+  | node l v r => node (l.map f) (f v) (r.map f)
+\end{lean}
+
+\section{The need for type classes}
+
+Let us write a generic `contains`:
+
+\begin{leanfail}
+def containsBad {α : Type} (a : α) : List α → Bool
+  | []      => false
+  | x :: xs => x == a || containsBad a xs
+\end{leanfail}
+
+Lean complains, and it is right: we used `==`, but we promised that the function works for \emph{every} type `α`. Not every type can be compared. There is no way to test whether two functions are equal, for example.
+
+We need to say “for every type `α` \emph{that has an equality test}”. This is what \term{type classes} are for:
+
+\begin{lean}
+def contains {α : Type} [BEq α] (a : α) : List α → Bool
+  | []      => false
+  | x :: xs => x == a || contains a xs
+
+#eval contains 3 [1, 2, 3]            -- true
+#eval contains "x" ["y", "z"]         -- false
+\end{lean}
+
+The square brackets say: this function needs an \term{instance} of `BEq α`, and Lean should find it automatically.
+
+\section{Defining a class and its instances}
+
+A type class is a structure, whose values Lean looks up by type. Here is a class for things that have a size:
+
+\begin{lean}
+class HasSize (α : Type) where
+  size : α → Nat
+
+instance : HasSize String where
+  size s := s.length
+
+instance : HasSize Nat where
+  size n := n
+
+#eval HasSize.size "hello"      -- 5
+#eval HasSize.size 12           -- 12
+\end{lean}
+
+`class` states what must be provided. Each `instance` provides it for one type. The magic comes when instances build on other instances:
+
+\begin{lean}
+instance {α : Type} [HasSize α] : HasSize (List α) where
+  size xs := xs.foldl (fun total x => total + HasSize.size x) 0
+
+#eval HasSize.size ["ab", "cde"]            -- 5
+#eval HasSize.size [[1, 2], [3], []]        -- 6
+\end{lean}
+
+We said: if `α` has a size, then so does `List α`. For the last line, Lean needed a size for `List (List Nat)`. It used the list instance twice, and then the one for `Nat`. You never wrote that combination; Lean searched for it.
+
+\begin{bridge}
+A type class resembles a C++ concept or a Java interface, or a Python protocol. The big difference: you can give an instance for a type that you did not write, at any time, without changing the type.
+\end{bridge}
+
+\section{Operators are type classes}
+
+How does `+` work for both `Nat` and `Float`? It is notation for a class called `Add`. So we can teach `+` about our own types:
+
+\begin{lean}
+structure Vec2 where
+  x : Int
+  y : Int
+deriving Repr, BEq
+
+instance : Add Vec2 where
+  add a b := ⟨a.x + b.x, a.y + b.y⟩
+
+instance : Neg Vec2 where
+  neg a := ⟨-a.x, -a.y⟩
+
+instance : ToString Vec2 where
+  toString v := s!"({v.x}, {v.y})"
+
+def a : Vec2 := ⟨1, 2⟩
+def b : Vec2 := ⟨10, 20⟩
+
+#eval toString (a + b)        -- "(11, 22)"
+#eval s!"the vector {-a}"     -- "the vector (-1, -2)"
+#eval a + b == b + a          -- true
+\end{lean}
+
+Here are the classes you will meet most often:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Class & Gives you & Notes \\
+\midrule
+`Add`, `Sub`, `Mul`, `Div` & `+`, `-`, `*`, `/` & \\
+`Neg` & `-x` & \\
+`BEq` & `==` & a test that gives a `Bool` \\
+`DecidableEq` & `if x = y then` & a test that comes with a proof \\
+`LT`, `LE` & `<`, `≤` & \\
+`ToString` & `toString`, `s!"{x}"` & for people \\
+`Repr` & the output of `#eval` & for programmers \\
+`Inhabited` & `default` & some standard value \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Many can be generated with `deriving`, as we did for `Repr` and `BEq`.
+
+\section{Default methods and laws}
+
+A class can provide default definitions, which an instance may leave out:
+
+\begin{lean}
+class Shape (α : Type) where
+  area : α → Float
+  name : α → String
+  describe : α → String := fun x => s!"a {name x} of area {area x}"
+
+structure Square where
+  side : Float
+
+instance : Shape Square where
+  area s := s.side * s.side
+  name _ := "square"
+
+#eval Shape.describe (Square.mk 2)    -- "a square of area 4.000000"
+\end{lean}
+
+A class can also demand \emph{proofs}. Here is a class for types with a way to combine two values, where the grouping does not matter, and a neutral element:
+
+\begin{lean}
+class Monoid (α : Type) where
+  op : α → α → α
+  unit : α
+  assoc : ∀ a b c, op (op a b) c = op a (op b c)
+  unit_op : ∀ a, op unit a = a
+  op_unit : ∀ a, op a unit = a
+
+instance : Monoid Nat where
+  op := (· + ·)
+  unit := 0
+  assoc := Nat.add_assoc
+  unit_op := Nat.zero_add
+  op_unit := Nat.add_zero
+
+def combine {α : Type} [Monoid α] (xs : List α) : α :=
+  xs.foldr Monoid.op Monoid.unit
+
+#eval combine [1, 2, 3, 4]      -- 10
+\end{lean}
+
+The last three fields are laws, and whoever writes an instance must prove them. In most languages such laws live in comments, and you hope that everybody obeys them. In Lean, an instance that breaks the rules does not compile. This is also how Mathlib builds all of algebra, as Chapter~\ref{ch:algebra} will show. Do not worry if the symbol `∀` (“for all”) is new; Part II explains it.
+
+\begin{summary}
+\item Parameters in `{ }` are implicit: Lean works them out.
+\item Parameters in `[ ]` are instances: Lean searches for them.
+\item `class` says what a type must provide, and `instance` provides it.
+\item Operators such as `+` and `==` are type classes, so you can extend them.
+\item Classes can contain laws, with proofs.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Write a generic function `swap` that turns a pair of type `α × β` into one of type `β × α`.
+\end{exercise}
+
+\begin{exercise}
+Write a generic `lastOr`, so that `lastOr d xs` is the last element of `xs`, or `d` if the list is empty.
+\end{exercise}
+
+\begin{exercise}
+Give an instance `Mul Vec2` that multiplies the coordinates separately, and test it.
+\end{exercise}
+
+\begin{exercise}
+Give an instance `HasSize (α × β)`, assuming that `α` and `β` have sizes. What is the size of `("abc", [1, 2])`?
+\end{exercise}
+
+\begin{exercise}
+Give an instance of `Monoid (List α)`, where the operation is `++`. The laws are in the library, as `List.append_assoc`, `List.nil_append` and `List.append_nil`.
+\end{exercise}

@@ -1,0 +1,921 @@
+\chapter{Solutions to the Exercises}
+\label{app:solutions}
+
+There are often several good solutions. If Lean accepts yours, it is correct.
+
+% CHAPTER 1
+\section*{Chapter 1}
+\solution{1.1} `#eval 17 * 23` gives `391`. The number `2 ^ 100` has 31 digits and is exact, because `Nat` has no upper limit.
+
+\solution{1.2}
+\begin{lean}
+def main : IO Unit := do
+  IO.println "Hello, world!"
+  IO.println "This is Lean."
+\end{lean}
+
+\solution{1.3}
+\begin{lean}
+theorem ex_mul : 6 * 7 = 42 := rfl
+theorem ex_lt (n : Nat) : n < n + 5 := by omega
+\end{lean}
+
+% CHAPTER 2
+\section*{Chapter 2}
+\solution{2.1}
+\begin{lean}
+def cube (n : Nat) : Nat := n * n * n
+
+#eval cube 12    -- 1728
+\end{lean}
+
+\solution{2.2}
+\begin{lean}
+def max3 (a b c : Nat) : Nat :=
+  if a ≥ b && a ≥ c then a
+  else if b ≥ c then b
+  else c
+
+#eval max3 4 9 2    -- 9
+\end{lean}
+
+\solution{2.3}
+\begin{lean}
+def applyN (n : Nat) (f : Nat → Nat) (x : Nat) : Nat :=
+  if n == 0 then x
+  else if n == 1 then f x
+  else f (f x)
+
+#eval applyN 2 (· * 3) 5    -- 45
+\end{lean}
+
+\solution{2.4} The result is `0`, because `3 - 4` is already `0` for natural numbers.
+
+% CHAPTER 3
+\section*{Chapter 3}
+\solution{3.1}
+\begin{lean}
+structure Book where
+  title : String
+  pages : Nat
+  isRead : Bool
+
+def markRead (b : Book) : Book := { b with isRead := true }
+\end{lean}
+
+\solution{3.2}
+\begin{lean}
+def perimeter : Shape → Float
+  | .circle r      => 2 * 3.14159 * r
+  | .rectangle w h => 2 * (w + h)
+  | .square s      => 4 * s
+\end{lean}
+
+\solution{3.3}
+\begin{lean}
+inductive Move where
+  | rock | paper | scissors
+
+def beats : Move → Move → Bool
+  | .rock, .scissors  => true
+  | .paper, .rock     => true
+  | .scissors, .paper => true
+  | _, _              => false
+\end{lean}
+
+\solution{3.4}
+\begin{lean}
+def addOptions : Option Nat → Option Nat → Option Nat
+  | some a, some b => some (a + b)
+  | _, _           => none
+
+#eval addOptions (some 2) (some 3)    -- some 5
+\end{lean}
+
+% CHAPTER 4
+\section*{Chapter 4}
+\solution{4.1}
+\begin{lean}
+def power (b : Nat) : Nat → Nat
+  | 0     => 1
+  | n + 1 => b * power b n
+
+#eval power 2 10     -- 1024
+\end{lean}
+
+\solution{4.2}
+\begin{lean}
+def count (a : Nat) : List Nat → Nat
+  | []      => 0
+  | x :: xs => if x == a then count a xs + 1 else count a xs
+
+#eval count 1 [3, 1, 4, 1]     -- 2
+\end{lean}
+
+\solution{4.3}
+\begin{lean}
+def depth : Tree → Nat
+  | .leaf       => 0
+  | .node l _ r => 1 + max (depth l) (depth r)
+
+#eval depth (Tree.fromList [5, 2, 8, 1])     -- 3
+\end{lean}
+
+\solution{4.4}
+\begin{lean}
+def applyN {α : Type} : Nat → (α → α) → α → α
+  | 0, _, x     => x
+  | n + 1, f, x => f (applyN n f x)
+
+#eval applyN 5 (· * 2) 1     -- 32
+\end{lean}
+
+\solution{4.5}
+\begin{lean}
+def isPrime (n : Nat) : Bool :=
+  ((List.range (n + 1)).filter (fun d => d != 0 && n % d == 0)).length == 2
+
+#eval (List.range 20).filter isPrime    -- [2, 3, 5, 7, 11, 13, 17, 19]
+\end{lean}
+
+% CHAPTER 5
+\section*{Chapter 5}
+\solution{5.1}
+\begin{lean}
+def swap {α β : Type} (p : α × β) : β × α := (p.2, p.1)
+
+#eval swap (1, "one")     -- ("one", 1)
+\end{lean}
+
+\solution{5.2}
+\begin{lean}
+def lastOr {α : Type} (d : α) : List α → α
+  | []      => d
+  | x :: xs => lastOr x xs
+
+#eval lastOr 0 [1, 2, 3]     -- 3
+\end{lean}
+
+\solution{5.3}
+\begin{lean}
+instance : Mul Vec2 where
+  mul a b := ⟨a.x * b.x, a.y * b.y⟩
+
+#eval toString (a * b)     -- "(10, 40)"
+\end{lean}
+
+\solution{5.4}
+\begin{lean}
+instance {α β : Type} [HasSize α] [HasSize β] : HasSize (α × β) where
+  size p := HasSize.size p.1 + HasSize.size p.2
+
+#eval HasSize.size ("abc", [1, 2])     -- 6
+\end{lean}
+
+\solution{5.5}
+\begin{lean}
+instance {α : Type} : Monoid (List α) where
+  op := (· ++ ·)
+  unit := []
+  assoc := List.append_assoc
+  unit_op := List.nil_append
+  op_unit := List.append_nil
+
+#eval combine [[1], [2, 3], []]     -- [1, 2, 3]
+\end{lean}
+
+% CHAPTER 6
+\section*{Chapter 6}
+\solution{6.1}
+\begin{lean}
+def sumThree (a b c : Option Nat) : Option Nat := do
+  let x ← a
+  let y ← b
+  let z ← c
+  return x + y + z
+
+#eval sumThree (some 1) (some 2) (some 3)    -- some 6
+\end{lean}
+
+\solution{6.2}
+\begin{lean}
+def checkedDiv (a b : Int) : Except String Int :=
+  if b == 0 then throw "division by zero" else return a / b
+
+def ratio (a b c : Int) : Except String Int := do
+  let q ← checkedDiv a b
+  checkedDiv q c
+
+#eval ratio 100 5 2     -- Except.ok 10
+#eval ratio 100 0 2     -- Except.error "division by zero"
+\end{lean}
+
+\solution{6.3}
+\begin{lean}
+def maxOf (xs : List Nat) : Nat := Id.run do
+  let mut best := 0
+  for x in xs do
+    if x > best then
+      best := x
+  return best
+
+#eval maxOf [3, 9, 2]     -- 9
+\end{lean}
+
+\solution{6.4} The test for both must come first.
+\begin{lean}
+def fizzbuzz : IO Unit := do
+  for i in [1:16] do
+    if i % 15 == 0 then IO.println "FizzBuzz"
+    else if i % 3 == 0 then IO.println "Fizz"
+    else if i % 5 == 0 then IO.println "Buzz"
+    else IO.println s!"{i}"
+\end{lean}
+
+\solution{6.5}
+\begin{lean}
+def countEven (xs : List Nat) : StateM Nat Unit := do
+  for x in xs do
+    if x % 2 == 0 then
+      modify (· + 1)
+
+#eval ((countEven [1, 2, 4, 5]).run 0).2     -- 2
+\end{lean}
+
+% CHAPTER 7
+\section*{Chapter 7}
+\solution{7.1 to 7.5}
+\begin{lean}
+theorem ex_assoc (P Q R : Prop) (h : (P ∧ Q) ∧ R) : P ∧ (Q ∧ R) :=
+  ⟨h.left.left, h.left.right, h.right⟩
+
+theorem ex_or_imp (P Q R : Prop) (f : P → R) (g : Q → R) : P ∨ Q → R :=
+  fun h => match h with
+    | Or.inl hp => f hp
+    | Or.inr hq => g hq
+
+theorem ex_dni (P : Prop) : P → ¬¬P :=
+  fun hp hnp => hnp hp
+
+theorem ex_de_morgan (P Q : Prop) : ¬(P ∨ Q) ↔ ¬P ∧ ¬Q :=
+  ⟨fun h => ⟨fun hp => h (Or.inl hp), fun hq => h (Or.inr hq)⟩,
+   fun ⟨hnp, hnq⟩ h => match h with
+    | Or.inl hp => hnp hp
+    | Or.inr hq => hnq hq⟩
+
+theorem ex_em (P : Prop) : ¬¬(P ∨ ¬P) :=
+  fun h => h (Or.inr (fun hp => h (Or.inl hp)))
+\end{lean}
+In the last one, we claim “not `P`”. If anyone proves us wrong by showing `P`, we take their proof and change our claim to `P`.
+
+% CHAPTER 8
+\section*{Chapter 8}
+\solution{8.1}
+\begin{lean}
+theorem ex_curry (P Q R : Prop) : (P ∧ Q → R) ↔ (P → Q → R) := by
+  constructor
+  · intro h hp hq
+    exact h ⟨hp, hq⟩
+  · intro h hpq
+    exact h hpq.left hpq.right
+\end{lean}
+
+\solution{8.2}
+\begin{lean}
+theorem ex_distrib (P Q R : Prop) : P ∨ (Q ∧ R) → (P ∨ Q) ∧ (P ∨ R) := by
+  rintro (hp | ⟨hq, hr⟩)
+  · exact ⟨Or.inl hp, Or.inl hp⟩
+  · exact ⟨Or.inr hq, Or.inr hr⟩
+\end{lean}
+
+\solution{8.3}
+\begin{lean}
+theorem ex_not_imp (P Q : Prop) (h : ¬(P → Q)) : P ∧ ¬Q := by
+  constructor
+  · by_cases hp : P
+    · exact hp
+    · exfalso
+      apply h
+      intro hp'
+      contradiction
+  · intro hq
+    apply h
+    intro _
+    exact hq
+\end{lean}
+
+\solution{8.4}
+\begin{lean}
+theorem ex_resolve (P Q : Prop) (h : P ∨ Q) (hnp : ¬P) : Q := by
+  cases h with
+  | inl hp => contradiction
+  | inr hq => exact hq
+\end{lean}
+
+\solution{8.5}
+\begin{lean}
+theorem and_swap_short (P Q : Prop) : P ∧ Q → Q ∧ P := by
+  rintro ⟨hp, hq⟩
+  exact ⟨hq, hp⟩
+\end{lean}
+
+% CHAPTER 9
+\section*{Chapter 9}
+\solution{9.1}
+\begin{lean}
+theorem ex_exists_or (P Q : Nat → Prop) :
+    (∃ n, P n ∨ Q n) ↔ (∃ n, P n) ∨ (∃ n, Q n) := by
+  constructor
+  · rintro ⟨n, hp | hq⟩
+    · exact Or.inl ⟨n, hp⟩
+    · exact Or.inr ⟨n, hq⟩
+  · rintro (⟨n, hp⟩ | ⟨n, hq⟩)
+    · exact ⟨n, Or.inl hp⟩
+    · exact ⟨n, Or.inr hq⟩
+\end{lean}
+
+\solution{9.2}
+\begin{lean}
+theorem ex_rw (a b c d : Nat) (h1 : a = b + c) (h2 : c = d) : a = d + b := by
+  rw [h1, h2, Nat.add_comm]
+\end{lean}
+
+\solution{9.3}
+\begin{lean}
+theorem ex_even_mul (m n : Nat) (hm : Even m) : Even (m * n) := by
+  obtain ⟨k, hk⟩ := hm
+  exact ⟨k * n, by rw [hk, Nat.mul_assoc]⟩
+\end{lean}
+
+\solution{9.4}
+\begin{lean}
+theorem rewrite_calc (a b c : Nat) (h : a = b) (h' : b = c) :
+    a + 1 = c + 1 := by
+  calc a + 1 = b + 1 := by rw [h]
+    _ = c + 1        := by rw [h']
+\end{lean}
+
+\solution{9.5} If somebody is not drinking, choose that person: then “if they drink” is false, and the implication holds. Otherwise everybody is drinking, and any choice works.
+\begin{lean}
+theorem ex_drinker (P : Nat → Prop) : ∃ x, (P x → ∀ y, P y) := by
+  by_cases h : ∃ x, ¬P x
+  · obtain ⟨x, hx⟩ := h
+    refine ⟨x, ?_⟩
+    intro hp
+    contradiction
+  · refine ⟨0, ?_⟩
+    intro _ y
+    by_cases hy : P y
+    · exact hy
+    · exact absurd ⟨y, hy⟩ h
+\end{lean}
+
+% CHAPTER 10
+\section*{Chapter 10}
+\solution{10.1}
+\begin{lean}
+theorem ex_succ_add (m n : Nat) : (m + 1) + n = (m + n) + 1 := by
+  induction n with
+  | zero => rfl
+  | succ k ih => rw [← Nat.add_assoc, ih, Nat.add_assoc m k 1]
+\end{lean}
+
+\solution{10.2} The odd number with index $n$, counting from 0, is $2n + 1$.
+\begin{lean}
+def sumOdd : Nat → Nat
+  | 0     => 0
+  | n + 1 => sumOdd n + (2 * n + 1)
+
+theorem sumOdd_eq (n : Nat) : sumOdd n = n * n := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    rw [sumOdd, ih]
+    grind
+\end{lean}
+
+\solution{10.3}
+\begin{lean}
+theorem ex_len_rev {α : Type} (xs : List α) : len (rev xs) = len xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [rev, len_append, len, ih]
+\end{lean}
+
+\solution{10.4} As for `sumAcc`, the accumulator must be generalized.
+\begin{lean}
+theorem revAcc_eq {α : Type} (acc xs : List α) :
+    revAcc acc xs = rev xs ++ acc := by
+  induction xs generalizing acc with
+  | nil => simp [revAcc, rev]
+  | cons x xs ih => simp [revAcc, rev, ih]
+
+theorem revAcc_correct {α : Type} (xs : List α) : revAcc [] xs = rev xs := by
+  simp [revAcc_eq]
+\end{lean}
+
+\solution{10.5}
+\begin{lean}
+theorem ex_mirror_toList {α : Type} (t : Tree α) :
+    t.mirror.toList = rev t.toList := by
+  induction t with
+  | leaf => rfl
+  | node l v r ihl ihr =>
+    simp [Tree.mirror, Tree.toList, rev_append, rev, ihl, ihr]
+\end{lean}
+
+% CHAPTER 11
+\section*{Chapter 11}
+\solution{11.1 to 11.4}
+\begin{lean}
+theorem ex_a (a b c : Nat) (h : a + 2 * b = c) (h' : c < 2 * b + 1) : a = 0 := by
+  omega
+
+theorem ex_b (xs ys : List Nat) : (xs ++ ys).map (· + 1) = xs.map (· + 1) ++ ys.map (· + 1) := by
+  simp
+
+theorem ex_c : ∀ a b c : Bool, (a && (b || c)) = ((a && b) || (a && c)) := by
+  decide
+
+theorem ex_clamp (lo hi x : Nat) (h : lo ≤ hi) :
+    lo ≤ clamp lo hi x ∧ clamp lo hi x ≤ hi := by
+  unfold clamp
+  split
+  · omega
+  · split <;> omega
+\end{lean}
+
+% CHAPTER 12
+\section*{Chapter 12}
+\solution{12.1}
+\begin{lean}
+theorem ex_even_add {m n : Nat} (hm : Even m) (hn : Even n) : Even (m + n) := by
+  induction hn with
+  | zero => exact hm
+  | add_two k _ ih => exact .add_two (m + k) ih
+\end{lean}
+
+\solution{12.2}
+\begin{lean}
+theorem ex_double_even (k : Nat) : Even (2 * k) := by
+  induction k with
+  | zero => exact .zero
+  | succ k ih => exact .add_two (2 * k) ih
+\end{lean}
+
+\solution{12.3}
+\begin{lean}
+theorem ex_tail {α : Type} {step : α → α → Prop} {a b c : α}
+    (h : Reach step a b) (hbc : step b c) : Reach step a c :=
+  h.trans (.head hbc (.refl c))
+\end{lean}
+
+\solution{12.4}
+\begin{lean}
+def vmap {α β : Type} {n : Nat} (f : α → β) : Vec α n → Vec β n
+  | .nil       => .nil
+  | .cons x xs => .cons (f x) (vmap f xs)
+
+theorem toList_vmap {α β : Type} {n : Nat} (f : α → β) (v : Vec α n) :
+    (vmap f v).toList = v.toList.map f := by
+  induction v with
+  | nil => rfl
+  | cons x xs ih => simp [vmap, Vec.toList, ih]
+\end{lean}
+
+\solution{12.5}
+\begin{lean}
+inductive Mem {α : Type} (a : α) : List α → Prop where
+  | here (xs : List α) : Mem a (a :: xs)
+  | there (x : α) (xs : List α) (h : Mem a xs) : Mem a (x :: xs)
+
+example : Mem 2 [1, 2, 3] := .there 1 _ (.here _)
+
+example : ¬Mem 5 [1] := by
+  intro h
+  cases h with
+  | there _ _ h' => cases h'
+\end{lean}
+
+% CHAPTER 13
+\section*{Chapter 13}
+\solution{13.1}
+\begin{lean}
+theorem ex_length (x : Nat) (ys : List Nat) :
+    (insertSorted x ys).length = ys.length + 1 := by
+  rw [(insert_perm x ys).length_eq, List.length_cons]
+\end{lean}
+
+\solution{13.2}
+\begin{lean}
+theorem length_direct (x : Nat) (ys : List Nat) :
+    (insertSorted x ys).length = ys.length + 1 := by
+  induction ys with
+  | nil => rfl
+  | cons y ys ih =>
+    unfold insertSorted
+    split <;> simp [ih]
+\end{lean}
+
+\solution{13.3}
+\begin{lean}
+theorem ex_mem (a : Nat) (xs : List Nat) : a ∈ insertionSort xs ↔ a ∈ xs :=
+  (insertionSort_perm xs).mem_iff
+\end{lean}
+
+\solution{13.4}
+\begin{lean}
+theorem insert_front (x : Nat) (ys : List Nat) (h : ∀ y ∈ ys, x ≤ y) :
+    insertSorted x ys = x :: ys := by
+  cases ys with
+  | nil => rfl
+  | cons y ys =>
+    have : x ≤ y := h y (by simp)
+    simp [insertSorted, this]
+
+theorem ex_sorted_id (xs : List Nat) (h : Sorted xs) : insertionSort xs = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨hx, hxs⟩ := List.pairwise_cons.mp h
+    rw [insertionSort, ih hxs, insert_front x xs hx]
+\end{lean}
+
+\solution{13.5}
+\begin{lean}
+def qsize {α : Type} (q : Queue α) : Nat := q.front.length + q.back.length
+
+theorem qsize_eq {α : Type} (q : Queue α) : qsize q = q.toList.length := by
+  simp [qsize, Queue.toList]
+\end{lean}
+
+% CHAPTER 14
+\section*{Chapter 14}
+\solution{14.1 and 14.2}
+\begin{lean}
+def digits (n : Nat) : List Nat :=
+  if h : n = 0 then [] else n % 10 :: digits (n / 10)
+termination_by n
+
+#eval digits 123     -- [3, 2, 1]
+
+def ofDigits : List Nat → Nat
+  | []      => 0
+  | d :: ds => d + 10 * ofDigits ds
+
+theorem ofDigits_digits (n : Nat) : ofDigits (digits n) = n := by
+  fun_induction digits n with
+  | case1 => rfl
+  | case2 n h ih =>
+    rw [ofDigits, ih]
+    omega
+\end{lean}
+
+\solution{14.3}
+\begin{lean}
+theorem gcd_self (a : Nat) : gcd a a = a := by
+  apply Nat.dvd_antisymm
+  · exact gcd_dvd_left a a
+  · exact (dvd_gcd_iff a a a).mpr ⟨Nat.dvd_refl a, Nat.dvd_refl a⟩
+\end{lean}
+
+\solution{14.4}
+\begin{lean}
+def clog2 (n : Nat) : Nat := search (fun k => decide (n ≤ 2 ^ k)) 0 n
+
+#eval clog2 1000     -- 10
+#eval clog2 1024     -- 10
+#eval clog2 1025     -- 11
+\end{lean}
+
+% CHAPTER 15
+\section*{Chapter 15}
+\solution{15.1}
+\begin{lean}
+def size : Expr → Nat
+  | .num _        => 1
+  | .var _        => 1
+  | .add a b      => size a + size b + 1
+  | .mul a b      => size a + size b + 1
+  | .ifZero c t e => size c + size t + size e + 1
+
+theorem size_mkAdd (a b : Expr) : size (mkAdd a b) ≤ size a + size b + 1 := by
+  unfold mkAdd
+  split <;> simp [size] <;> omega
+\end{lean}
+
+\solution{15.2}
+\begin{lean}
+def swapAdd : Expr → Expr
+  | .num n        => .num n
+  | .var x        => .var x
+  | .add a b      => .add (swapAdd b) (swapAdd a)
+  | .mul a b      => .mul (swapAdd a) (swapAdd b)
+  | .ifZero c t e => .ifZero (swapAdd c) (swapAdd t) (swapAdd e)
+
+theorem swapAdd_correct (env : Env) (e : Expr) :
+    eval env (swapAdd e) = eval env e := by
+  induction e with
+  | num n => rfl
+  | var x => rfl
+  | add a b iha ihb => rw [swapAdd, eval, eval, iha, ihb, Nat.add_comm]
+  | mul a b iha ihb => rw [swapAdd, eval, eval, iha, ihb]
+  | ifZero c t e ihc iht ihe => rw [swapAdd, eval, eval, ihc, iht, ihe]
+\end{lean}
+
+\solution{15.3}
+\begin{lean}
+def usesVar (x : String) : Expr → Bool
+  | .num _        => false
+  | .var y        => y == x
+  | .add a b      => usesVar x a || usesVar x b
+  | .mul a b      => usesVar x a || usesVar x b
+  | .ifZero c t e => usesVar x c || usesVar x t || usesVar x e
+
+theorem eval_unused (env : Env) (x : String) (n : Nat) (e : Expr)
+    (h : usesVar x e = false) :
+    eval (fun y => if y = x then n else env y) e = eval env e := by
+  induction e with
+  | num n => rfl
+  | var y => simp_all [usesVar, eval]
+  | add a b iha ihb => simp_all [usesVar, eval]
+  | mul a b iha ihb => simp_all [usesVar, eval]
+  | ifZero c t e ihc iht ihe => simp_all [usesVar, eval]
+\end{lean}
+
+% CHAPTER 16
+\section*{Chapter 16}
+\solution{16.1}
+\begin{lean}
+def addPairs (p q : Nat × Nat) : Nat × Nat := (p.1 + q.1, p.2 + q.2)
+
+infixl:65 " ⊞⊞ " => addPairs
+
+#eval (1, 2) ⊞⊞ (10, 20)     -- (11, 22)
+\end{lean}
+
+\solution{16.2}
+\begin{lean}
+syntax "max! " "[" term,+ "]" : term
+
+macro_rules
+  | `(max! [$x])        => `($x)
+  | `(max! [$x, $xs,*]) => `(max $x (max! [$xs,*]))
+
+#eval max! [3, 9, 4]     -- 9
+\end{lean}
+
+\solution{16.3}
+\begin{lean}
+macro "by_cases_omega " h:ident " : " p:term : tactic =>
+  `(tactic| (by_cases $h : $p <;> omega))
+
+example (a : Nat) : a = 0 ∨ 1 ≤ a := by
+  by_cases_omega h : a = 0
+\end{lean}
+
+\solution{16.4}
+\begin{lean}
+elab "count_hyps" : tactic => do
+  let goal ← getMainGoal
+  goal.withContext do
+    let mut n : Nat := 0
+    for decl in ← getLCtx do
+      if !decl.isImplementationDetail then
+        n := n + 1
+    logInfo m!"{n} assumptions"
+
+example (a b : Nat) (h : a = b) : b = a := by
+  count_hyps
+  exact h.symm
+\end{lean}
+
+% CHAPTER 17
+\section*{Chapter 17}
+\solution{17.1}
+\begin{lean}
+#check mul_comm
+#check add_nonneg
+#check le_of_lt
+\end{lean}
+
+\solution{17.2}
+\begin{lean}
+theorem ex_abs (a b : ℝ) : |a + b| ≤ |a| + |b| := abs_add_le a b
+\end{lean}
+
+\solution{17.3}
+\begin{lean}
+theorem ex_cast (a b : ℕ) (h : (a : ℝ) + 1 < b) : a + 1 < b := by
+  exact_mod_cast h
+\end{lean}
+
+\solution{17.4}
+\begin{lean}
+theorem ex_push (f : ℝ → ℝ) (h : ¬∀ x, ∃ y, f y > x) : ∃ x, ∀ y, f y ≤ x := by
+  push Not at h
+  exact h
+\end{lean}
+
+% CHAPTER 18
+\section*{Chapter 18}
+\solution{18.1}
+\begin{lean}
+theorem ex_system (x y : ℝ) (h1 : 2 * x + y = 7) (h2 : x - y = 2) : x = 3 := by
+  linarith
+\end{lean}
+
+\solution{18.2}
+\begin{lean}
+theorem ex_four (a b : ℝ) : 4 * a * b ≤ (a + b) ^ 2 := by
+  nlinarith [sq_nonneg (a - b)]
+\end{lean}
+
+\solution{18.3}
+\begin{lean}
+theorem ex_recip (x : ℝ) (hx : 0 < x) : 2 ≤ x + 1 / x := by
+  have h : x + 1 / x - 2 = (x - 1) ^ 2 / x := by
+    field_simp
+    ring
+  have h' : 0 ≤ (x - 1) ^ 2 / x := by positivity
+  linarith
+\end{lean}
+
+\solution{18.4}
+\begin{lean}
+theorem ex_abs_sq (x : ℝ) (h : |x| ≤ 2) : x ^ 2 ≤ 4 := by
+  rw [abs_le] at h
+  nlinarith [h.1, h.2]
+\end{lean}
+
+\solution{18.5}
+\begin{lean}
+theorem square_eq_self (x : ℝ) : x ^ 2 = x ↔ x = 0 ∨ x = 1 := by
+  constructor
+  · intro h
+    have hfactor : x * (x - 1) = 0 := by linear_combination h
+    rcases mul_eq_zero.mp hfactor with h0 | h1
+    · exact Or.inl h0
+    · right
+      linarith
+  · rintro (rfl | rfl) <;> norm_num
+\end{lean}
+
+% CHAPTER 19
+\section*{Chapter 19}
+\solution{19.1}
+\begin{lean}
+theorem ex_sdiff {α : Type} (s t : Set α) : s \ (s \ t) = s ∩ t := by
+  ext x
+  constructor
+  · rintro ⟨hs, h⟩
+    by_contra hst
+    exact h ⟨hs, fun ht => hst ⟨hs, ht⟩⟩
+  · rintro ⟨hs, ht⟩
+    exact ⟨hs, fun h => h.2 ht⟩
+\end{lean}
+
+\solution{19.2}
+\begin{lean}
+theorem ex_inj {α β γ : Type} {f : α → β} {g : β → γ}
+    (h : Injective (g ∘ f)) : Injective f := by
+  intro a b hab
+  apply h
+  show g (f a) = g (f b)
+  rw [hab]
+\end{lean}
+
+\solution{19.3}
+\begin{lean}
+theorem ex_geom (n : ℕ) : ∑ i ∈ Finset.range n, 2 ^ i + 1 = 2 ^ n := by
+  induction n with
+  | zero => simp
+  | succ k ih =>
+    rw [Finset.sum_range_succ, pow_succ]
+    omega
+\end{lean}
+
+\solution{19.4}
+\begin{lean}
+theorem ex_dvd (n : ℤ) : 2 ∣ n * (n + 1) := by
+  obtain ⟨k, rfl | rfl⟩ := Int.even_or_odd' n
+  · exact ⟨k * (2 * k + 1), by ring⟩
+  · exact ⟨(2 * k + 1) * (k + 1), by ring⟩
+\end{lean}
+
+\solution{19.5}
+\begin{lean}
+theorem squares_mod_three : ∀ x : ZMod 3, x ^ 2 ≠ 2 := by
+  decide
+
+theorem not_square (a k : ℤ) : a ^ 2 ≠ 3 * k + 2 := by
+  intro h
+  have h3 := congrArg (Int.cast : ℤ → ZMod 3) h
+  push_cast at h3
+  have h0 : (3 : ZMod 3) = 0 := by decide
+  rw [h0, zero_mul, zero_add] at h3
+  exact squares_mod_three _ h3
+\end{lean}
+
+% CHAPTER 20
+\section*{Chapter 20}
+\solution{20.1}
+\begin{lean}
+theorem inv_inv' {G : Type} [MyGroup G] (a : G) :
+    MyGroup.inv (MyGroup.inv a) = a := by
+  apply MyGroup.cancel (MyGroup.inv a)
+  rw [MyGroup.mul_inv, MyGroup.inv_mul]
+\end{lean}
+
+\solution{20.2}
+\begin{lean}
+theorem ex_unique_inv {G : Type} [Group G] (a b : G) (h : a * b = 1) : b = a⁻¹ := by
+  calc b = a⁻¹ * (a * b) := by group
+    _ = a⁻¹ * 1          := by rw [h]
+    _ = a⁻¹              := mul_one _
+\end{lean}
+
+\solution{20.3} Write out the squares, and cancel `a` on the left and `b` on the right.
+\begin{lean}
+theorem ex_abelian {G : Type} [Group G]
+    (h : ∀ a b : G, (a * b) ^ 2 = a ^ 2 * b ^ 2) (a b : G) : a * b = b * a := by
+  have h1 := h a b
+  simp only [pow_two, mul_assoc] at h1
+  have h2 : b * (a * b) = a * (b * b) := mul_left_cancel h1
+  rw [← mul_assoc, ← mul_assoc] at h2
+  exact (mul_right_cancel h2).symm
+\end{lean}
+
+\solution{20.4}
+\begin{lean}
+def kernel {G H : Type} [Group G] [Group H] (f : G →* H) : Subgroup G where
+  carrier := {a | f a = 1}
+  one_mem' := map_one f
+  mul_mem' := by
+    intro a b ha hb
+    show f (a * b) = 1
+    rw [map_mul, show f a = 1 from ha, show f b = 1 from hb, one_mul]
+  inv_mem' := by
+    intro a ha
+    show f a⁻¹ = 1
+    rw [map_inv, show f a = 1 from ha, inv_one]
+\end{lean}
+
+% CHAPTER 21
+\section*{Chapter 21}
+\solution{21.1}
+\begin{lean}
+theorem ex_limit_mul {a : ℕ → ℝ} {L : ℝ} (h : HasLimit a L) :
+    HasLimit (fun n => 2 * a n) (2 * L) := by
+  intro ε hε
+  obtain ⟨N, hN⟩ := h (ε / 2) (by linarith)
+  use N
+  intro n hn
+  have := hN n hn
+  rw [abs_lt] at *
+  constructor <;> linarith
+\end{lean}
+
+\solution{21.2}
+\begin{lean}
+theorem ex_squeeze {a b : ℕ → ℝ} (h0 : ∀ n, 0 ≤ a n) (hab : ∀ n, a n ≤ b n)
+    (hb : HasLimit b 0) : HasLimit a 0 := by
+  intro ε hε
+  obtain ⟨N, hN⟩ := hb ε hε
+  use N
+  intro n hn
+  have h1 := hN n hn
+  have h2 := h0 n
+  have h3 := hab n
+  rw [abs_lt] at *
+  constructor <;> linarith
+\end{lean}
+
+\solution{21.3}
+\begin{lean}
+theorem root_five : ∃ x : ℝ, 0 ≤ x ∧ x ≤ 1 ∧ x ^ 5 + x = 1 := by
+  have hcont : ContinuousOn (fun x : ℝ => x ^ 5 + x) (Set.Icc 0 1) := by
+    fun_prop
+  have hmem : (1 : ℝ) ∈ Set.Icc ((0 : ℝ) ^ 5 + 0) ((1 : ℝ) ^ 5 + 1) := by
+    constructor <;> norm_num
+  obtain ⟨x, ⟨h0, h1⟩, hx⟩ :=
+    intermediate_value_Icc (by norm_num : (0 : ℝ) ≤ 1) hcont hmem
+  exact ⟨x, h0, h1, hx⟩
+\end{lean}
+
+\solution{21.4}
+\begin{lean}
+example (x : ℝ) : HasDerivAt (fun x => x ^ 2 + 5 * x) (2 * x + 5) x := by
+  have h1 : HasDerivAt (fun x : ℝ => x ^ 2) (2 * x) x := by
+    simpa using hasDerivAt_pow 2 x
+  have h2 : HasDerivAt (fun x : ℝ => 5 * x) 5 x := by
+    simpa using (hasDerivAt_id x).const_mul 5
+  exact h1.add h2
+\end{lean}
+
+\solution{21.5}
+\begin{lean}
+theorem ex_integral : ∫ x in (0 : ℝ)..2, x ^ 3 = 4 := by
+  rw [integral_pow]
+  norm_num
+\end{lean}

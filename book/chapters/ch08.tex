@@ -1,0 +1,255 @@
+\chapter{Proving with Tactics}
+\label{ch:tactics}
+
+Writing proofs as terms is enlightening, but hard work for longer arguments. \term{Tactics} let you build a proof step by step, in the order in which you think. Most Lean proofs are written this way.
+
+\section{Goals}
+
+The keyword `by` starts tactic mode. At each moment, Lean shows you one or more \term{goals}. A goal consists of what you know, and, after the symbol `⊢`, what is left to prove:
+
+\begin{plain}
+P Q : Prop
+hp : P
+hq : Q
+⊢ P ∧ Q
+\end{plain}
+
+Each tactic changes the goal, until there is none left. Here is a complete example. Place your cursor after each line, and watch the InfoView:
+
+\begin{lean}
+theorem and_swap (P Q : Prop) : P ∧ Q → Q ∧ P := by
+  intro h
+  constructor
+  · exact h.right
+  · exact h.left
+\end{lean}
+
+Let us follow the goal:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+After & What is left \\
+\midrule
+(start) & `⊢ P ∧ Q → Q ∧ P` \\
+`intro h` & `h : P ∧ Q ⊢ Q ∧ P` \\
+`constructor` & two goals: `⊢ Q` and `⊢ P` \\
+`exact h.right` & one goal: `⊢ P` \\
+`exact h.left` & no goals: done \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The centred dot (type \verb|\.|) focuses on one goal. It is not strictly needed, but it keeps the structure of the proof visible, and you should always use it when there are several goals.
+
+Underneath, tactics produce exactly the kind of proof term that you wrote in Chapter~\ref{ch:prop}. You can look at it:
+
+\begin{lean}
+#print and_swap
+\end{lean}
+
+Lean's kernel checks that term in the end. A bug in a tactic can therefore never make a false theorem pass.
+
+\section{The basic tactics}
+
+\subsection*{intro: assume something}
+
+If the goal is `P → Q` or `∀ x, ...`, then `intro h` moves the left part into what you know, with the name that you give.
+
+\subsection*{exact: finish}
+
+`exact e` closes the goal, if the term `e` is a proof of it. If the proof is simply one of your assumptions, `assumption` finds it.
+
+\subsection*{apply: work backwards}
+
+If the goal is `Q`, and you have `h : P → Q`, then `apply h` changes the goal to `P`. You are saying: “it is enough to prove `P`”.
+
+\begin{lean}
+theorem chain (P Q R : Prop) (f : P → Q) (g : Q → R) (hp : P) : R := by
+  apply g
+  apply f
+  exact hp
+\end{lean}
+
+The proof reads backwards: to get `R`, it suffices to have `Q`; for that, `P`; and that we have. If a theorem needs several things, `apply` creates several goals.
+
+\subsection*{constructor, left, right: build}
+
+`constructor` splits `P ∧ Q` into two goals, and also `P ↔ Q`. For `P ∨ Q`, choose a side with `left` or `right`:
+
+\begin{lean}
+theorem or_example (P Q : Prop) (hq : Q) : P ∨ Q := by
+  right
+  exact hq
+\end{lean}
+
+\subsection*{cases and obtain: take apart}
+
+`cases h with` splits a proof `h` into all the ways in which it could have been made. For “or”, there are two:
+
+\begin{lean}
+theorem or_swap (P Q : Prop) (h : P ∨ Q) : Q ∨ P := by
+  cases h with
+  | inl hp =>
+    right
+    exact hp
+  | inr hq =>
+    left
+    exact hq
+\end{lean}
+
+When there is only one way, as for “and”, `obtain` is shorter:
+
+\begin{lean}
+theorem and_swap' (P Q : Prop) (h : P ∧ Q) : Q ∧ P := by
+  obtain ⟨hp, hq⟩ := h
+  exact ⟨hq, hp⟩
+\end{lean}
+
+The last line shows that you can mix styles freely: after `exact` you may write any term. Patterns can be nested, and a bar separates alternatives. This is done by `rcases` (or `rintro`, which is `intro` and `rcases` in one):
+
+\begin{lean}
+theorem distribute (P Q R : Prop) (h : P ∧ (Q ∨ R)) :
+    (P ∧ Q) ∨ (P ∧ R) := by
+  rcases h with ⟨hp, hq | hr⟩
+  · left
+    exact ⟨hp, hq⟩
+  · right
+    exact ⟨hp, hr⟩
+\end{lean}
+
+\section{Negation and contradiction}
+
+Since `¬P` is `P → False`, you prove it with `intro`:
+
+\begin{lean}
+theorem contrapositive (P Q : Prop) (h : P → Q) (hnq : ¬Q) : ¬P := by
+  intro hp
+  apply hnq
+  apply h
+  exact hp
+\end{lean}
+
+After `intro hp`, the goal is `False`. Then `apply hnq` works because `hnq` is a function that returns `False`.
+
+When your assumptions are contradictory, the goal does not matter any more. `contradiction` finds an obvious conflict, and `exfalso` replaces the goal by `False`, so that you can work towards it:
+
+\begin{lean}
+theorem clash (P Q : Prop) (hp : P) (hnp : ¬P) : Q := by
+  contradiction
+
+theorem clash' (P Q R : Prop) (h : P → ¬Q) (hp : P) (hq : Q) : R := by
+  exfalso
+  exact h hp hq
+\end{lean}
+
+\section{Case distinction}
+
+`by_cases h : P` splits the proof in two: in one half you know `h : P`, and in the other `h : ¬P`. This is the law of the excluded middle, in the form of a tactic:
+
+\begin{lean}
+theorem peirce (P Q : Prop) (h : (P → Q) → P) : P := by
+  by_cases hp : P
+  · exact hp
+  · apply h
+    intro hp'
+    contradiction
+\end{lean}
+
+\section{Forward steps with have}
+
+`apply` works backwards from the goal. Often it is clearer to work forwards from what you know. `have` states an intermediate fact, proves it, and adds it to your assumptions:
+
+\begin{lean}
+theorem forward (P Q R S : Prop) (f : P → Q) (g : P → R)
+    (k : Q ∧ R → S) (hp : P) : S := by
+  have hq : Q := f hp
+  have hr : R := g hp
+  exact k ⟨hq, hr⟩
+\end{lean}
+
+This is how mathematicians write: “we have \dots, and also \dots, therefore \dots”. The proof of a `have` can be a whole tactic block after `by`. A long proof is usually a chain of `have` steps, each small enough to be manageable.
+
+\begin{tip}[A method for getting unstuck]
+\begin{enumerate}[nosep]
+\item Read the goal aloud. What kind of statement is it? An implication: `intro`. An “and”: `constructor`. An “or”: pick a side, or split an assumption first.
+\item Read your assumptions. Can one be taken apart? Does one end in the goal?
+\item Write down the plan with `have ... := by sorry`. If Lean accepts the rest, replace each `sorry` one by one.
+\end{enumerate}
+\end{tip}
+
+\section{Refine: give part of the answer}
+
+`refine` is like `exact`, but you may leave holes, written `?_`, and each becomes a new goal:
+
+\begin{lean}
+theorem refined (P Q R : Prop) (hp : P) (f : P → Q) (g : P → R) :
+    P ∧ Q ∧ R := by
+  refine ⟨hp, ?_, ?_⟩
+  · exact f hp
+  · exact g hp
+\end{lean}
+
+The shape of the answer is stated at once, and only the interesting parts remain. Experienced users write many proofs with little else than `intro`, `obtain`, `have`, `refine` and `exact`.
+
+\section{Combining tactics}
+
+A few connectives save typing:
+
+\begin{itemize}
+\item `t1 <;> t2` runs `t2` on \emph{every} goal that `t1` produces.
+\item `first | t1 | t2` tries the alternatives in order, until one works.
+\item `repeat t` runs `t` again and again, until it fails.
+\item `all_goals t` runs `t` on all current goals.
+\end{itemize}
+
+\begin{lean}
+theorem many (P Q R : Prop) (hp : P) (hq : Q) (hr : R) :
+    (P ∧ Q) ∧ (R ∧ P) := by
+  constructor <;> constructor <;> assumption
+\end{lean}
+
+Use these with care. A proof that does too much in one line is hard to read, and hard to repair when something changes.
+
+\begin{summary}
+\item A goal has the form: what you know `⊢` what you must prove.
+\item `intro`, `constructor`, `left` and `right` work on the goal; `cases`, `obtain` and `rcases` work on assumptions.
+\item `apply` reasons backwards, and `have` reasons forwards.
+\item `refine` gives a proof with holes `?_`.
+\item Tactics produce proof terms, and the kernel checks them.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_curry (P Q R : Prop) : (P ∧ Q → R) ↔ (P → Q → R) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_distrib (P Q R : Prop) : P ∨ (Q ∧ R) → (P ∨ Q) ∧ (P ∨ R) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_not_imp (P Q : Prop) (h : ¬(P → Q)) : P ∧ ¬Q := by
+  sorry
+\end{lean}
+Hint: you will need `by_cases` for one half.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_resolve (P Q : Prop) (h : P ∨ Q) (hnp : ¬P) : Q := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Prove `and_swap` once more, using a single `rintro` and a single `exact`.
+\end{exercise}

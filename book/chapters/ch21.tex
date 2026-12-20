@@ -1,0 +1,281 @@
+\chapter{Limits and Calculus}
+\label{ch:calculus}
+
+Our last topic is analysis, the mathematics of limits, continuity and change. It is known for its subtle definitions with alternating “for all” and “there exists”. This is where a proof assistant helps most: it never lets you confuse their order.
+
+\begin{lean}
+import Mathlib
+
+open Filter Topology
+\end{lean}
+
+\section{Limits of sequences}
+
+A sequence of real numbers is a function `a : ℕ → ℝ`. It has the limit `L` if, for every tolerance `ε > 0`, all terms from some point on are within `ε` of `L`:
+
+\begin{lean}
+def HasLimit (a : ℕ → ℝ) (L : ℝ) : Prop :=
+  ∀ ε > 0, ∃ N, ∀ n ≥ N, |a n - L| < ε
+\end{lean}
+
+Think of a game. An opponent names `ε`, as small as they like. You answer with an `N`. You win if every later term is close enough. A proof is a strategy that always wins.
+
+The easiest case is a constant sequence. Any answer will do:
+
+\begin{lean}
+theorem limit_const (c : ℝ) : HasLimit (fun _ => c) c := by
+  intro ε hε
+  use 0
+  intro n _
+  simpa using hε
+\end{lean}
+
+Now the sequence $1/(n+1)$. Given `ε`, we need `N` with $1/(N+1) < \varepsilon$. It suffices that $N > 1/\varepsilon$, and such an `N` exists, since the natural numbers are unbounded (`exists_nat_gt`):
+
+\begin{lean}
+theorem limit_one_div : HasLimit (fun n => 1 / ((n : ℝ) + 1)) 0 := by
+  intro ε hε
+  obtain ⟨N, hN⟩ := exists_nat_gt (1 / ε)
+  use N
+  intro n hn
+  have hnN : (N : ℝ) ≤ n := by exact_mod_cast hn
+  have hpos : (0 : ℝ) < n + 1 := by positivity
+  rw [sub_zero, abs_of_pos (by positivity), div_lt_iff₀ hpos]
+  rw [div_lt_iff₀ hε] at hN
+  nlinarith
+\end{lean}
+
+The theorem `div_lt_iff₀` multiplies out a denominator that is known to be positive.
+
+\section{Sums of limits}
+
+If $a_n \to L$ and $b_n \to M$, then $a_n + b_n \to L + M$. The idea: ask each sequence to be within $\varepsilon/2$. Then the sum is within $\varepsilon$.
+
+\begin{lean}
+theorem limit_add {a b : ℕ → ℝ} {L M : ℝ}
+    (ha : HasLimit a L) (hb : HasLimit b M) :
+    HasLimit (fun n => a n + b n) (L + M) := by
+  intro ε hε
+  obtain ⟨N₁, h₁⟩ := ha (ε / 2) (by linarith)
+  obtain ⟨N₂, h₂⟩ := hb (ε / 2) (by linarith)
+  use max N₁ N₂
+  intro n hn
+  have h₁' := h₁ n (le_trans (le_max_left _ _) hn)
+  have h₂' := h₂ n (le_trans (le_max_right _ _) hn)
+  rw [abs_lt] at *
+  constructor <;> linarith
+\end{lean}
+
+We play two games at once, and answer with the larger of the two numbers.
+
+A sequence cannot have two different limits. If it did, choose as tolerance half of their distance; then some term would have to be close to both:
+
+\begin{lean}
+theorem limit_unique {a : ℕ → ℝ} {L M : ℝ}
+    (hL : HasLimit a L) (hM : HasLimit a M) : L = M := by
+  by_contra hne
+  have hpos : 0 < |L - M| := abs_pos.mpr (sub_ne_zero.mpr hne)
+  obtain ⟨N₁, h₁⟩ := hL (|L - M| / 2) (by linarith)
+  obtain ⟨N₂, h₂⟩ := hM (|L - M| / 2) (by linarith)
+  have h₁' := h₁ (max N₁ N₂) (le_max_left _ _)
+  have h₂' := h₂ (max N₁ N₂) (le_max_right _ _)
+  have tri : |L - M| ≤ |L - a (max N₁ N₂)| + |a (max N₁ N₂) - M| :=
+    abs_sub_le _ _ _
+  rw [abs_sub_comm L (a _)] at tri
+  linarith
+\end{lean}
+
+\section{Limits in Mathlib: filters}
+
+There are many kinds of limits: $n \to \infty$, $x \to a$, $x \to a$ from the left, $f(x) \to \infty$, and their combinations. Instead of defining each, Mathlib has one notion, based on \term{filters}. A filter describes a way of approaching something:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Filter & Meaning \\
+\midrule
+`atTop` & getting larger and larger \\
+`𝓝 a` & getting close to `a` (type \verb|\nhds|) \\
+`𝓝[≠] a` & getting close to `a`, without reaching it \\
+`𝓝[<] a` & getting close to `a` from the left \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+`Tendsto f F G` says: as the input moves along `F`, the output moves along `G`. Our definition is a special case:
+
+\begin{lean}
+theorem hasLimit_iff (a : ℕ → ℝ) (L : ℝ) :
+    HasLimit a L ↔ Tendsto a atTop (𝓝 L) := by
+  rw [Metric.tendsto_atTop]
+  simp only [HasLimit, Real.dist_eq]
+\end{lean}
+
+With this bridge, the whole library is at our service:
+
+\begin{lean}
+example : Tendsto (fun n : ℕ => 1 / ((n : ℝ) + 1)) atTop (𝓝 0) :=
+  tendsto_one_div_add_atTop_nhds_zero_nat
+
+example (a b : ℕ → ℝ) (ha : Tendsto a atTop (𝓝 2))
+    (hb : Tendsto b atTop (𝓝 3)) :
+    Tendsto (fun n => a n * b n) atTop (𝓝 6) := by
+  have h := ha.mul hb
+  norm_num at h
+  exact h
+\end{lean}
+
+\section{Continuity}
+
+A function is continuous at `x` if `f y` approaches `f x` as `y` approaches `x`. For functions built from known ones, `fun_prop` does the work:
+
+\begin{lean}
+example : Continuous (fun x : ℝ => x ^ 2 * Real.sin x + Real.exp (-x)) := by
+  fun_prop
+\end{lean}
+
+Here is a proof from the definition with `ε` and `δ`. In Mathlib, this definition is the theorem `Metric.continuous_iff`:
+
+\begin{lean}
+example : Continuous (fun x : ℝ => 3 * x + 1) := by
+  rw [Metric.continuous_iff]
+  intro b ε hε
+  refine ⟨ε / 3, by positivity, ?_⟩
+  intro a hab
+  rw [Real.dist_eq] at *
+  have : 3 * a + 1 - (3 * b + 1) = 3 * (a - b) := by ring
+  rw [this, abs_mul, abs_of_pos (by norm_num : (0 : ℝ) < 3)]
+  linarith
+\end{lean}
+
+A continuous function cannot jump over a value. This is the \term{intermediate value theorem}, and it lets us show that equations have solutions without finding them:
+
+\begin{lean}
+theorem root_exists : ∃ x : ℝ, 0 ≤ x ∧ x ≤ 1 ∧ x ^ 3 + x = 1 := by
+  have hcont : ContinuousOn (fun x : ℝ => x ^ 3 + x) (Set.Icc 0 1) := by
+    fun_prop
+  have hmem : (1 : ℝ) ∈ Set.Icc ((0 : ℝ) ^ 3 + 0) ((1 : ℝ) ^ 3 + 1) := by
+    constructor <;> norm_num
+  obtain ⟨x, ⟨h0, h1⟩, hx⟩ :=
+    intermediate_value_Icc (by norm_num : (0 : ℝ) ≤ 1) hcont hmem
+  exact ⟨x, h0, h1, hx⟩
+\end{lean}
+
+`Set.Icc 0 1` is the closed interval $[0,1]$. At 0 the function is 0, at 1 it is 2, and 1 lies in between.
+
+\section{Derivatives}
+
+`HasDerivAt f d x` says that `f` has the derivative `d` at the point `x`. You build such facts from the rules of differentiation, which are theorems:
+
+\begin{lean}
+example (x : ℝ) : HasDerivAt (fun x => x ^ 3 + 2 * x) (3 * x ^ 2 + 2) x := by
+  have h1 : HasDerivAt (fun x : ℝ => x ^ 3) (3 * x ^ 2) x := by
+    simpa using hasDerivAt_pow 3 x
+  have h2 : HasDerivAt (fun x : ℝ => 2 * x) 2 x := by
+    simpa using (hasDerivAt_id x).const_mul 2
+  exact h1.add h2
+\end{lean}
+
+The \term{mean value theorem} connects the derivative with the function itself. One of its consequences: if the derivative is zero everywhere, the function is constant. With this we obtain a famous identity by a pretty detour:
+
+\begin{lean}
+theorem sin_sq_add_cos_sq' (x : ℝ) :
+    Real.sin x ^ 2 + Real.cos x ^ 2 = 1 := by
+  have hderiv : ∀ t, HasDerivAt
+      (fun t => Real.sin t ^ 2 + Real.cos t ^ 2) 0 t := by
+    intro t
+    have h := ((Real.hasDerivAt_sin t).pow 2).add
+      ((Real.hasDerivAt_cos t).pow 2)
+    convert h using 1
+    ring
+  have hconst := is_const_of_deriv_eq_zero
+    (fun t => (hderiv t).differentiableAt) (fun t => (hderiv t).deriv) x 0
+  have hzero : Real.sin 0 ^ 2 + Real.cos 0 ^ 2 = 1 := by
+    rw [Real.sin_zero, Real.cos_zero]
+    norm_num
+  exact hconst.trans hzero
+\end{lean}
+
+The derivative of $\sin^2 + \cos^2$ is $2\sin\cos - 2\cos\sin = 0$. So the function is constant, and at 0 its value is 1. The tactic `convert h using 1` uses a fact that is almost the goal, and asks us to prove the difference.
+
+\section{Integrals}
+
+`∫ x in a..b, f x` is the integral of `f` from `a` to `b`. For common functions, `simp` and `norm_num` know the answer:
+
+\begin{lean}
+example : ∫ x in (0 : ℝ)..1, x ^ 2 = 1 / 3 := by
+  rw [integral_pow]
+  norm_num
+\end{lean}
+
+In general, you use the \term{fundamental theorem of calculus}: find a function whose derivative is the integrand, and take the difference of its values at the ends.
+
+\begin{lean}
+example : ∫ x in (0 : ℝ)..1, 2 * x * Real.exp (x ^ 2) = Real.exp 1 - 1 := by
+  have hF : ∀ x ∈ Set.uIcc (0 : ℝ) 1, HasDerivAt
+      (fun x => Real.exp (x ^ 2)) (2 * x * Real.exp (x ^ 2)) x := by
+    intro x _
+    have h := (hasDerivAt_pow 2 x).exp
+    convert h using 1
+    norm_num
+    ring
+  have hint : IntervalIntegrable
+      (fun x : ℝ => 2 * x * Real.exp (x ^ 2)) MeasureTheory.volume 0 1 := by
+    apply Continuous.intervalIntegrable
+    fun_prop
+  rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hF hint]
+  norm_num
+\end{lean}
+
+\section{Where to go from here}
+
+You have reached the end of this primer, and you can now read and write real Lean. Some good next steps:
+
+\begin{itemize}
+\item \emph{Mathematics in Lean} and \emph{Theorem Proving in Lean 4}, free online books, continue where Parts IV and II stop.
+\item \emph{Functional Programming in Lean} goes deeper into the topics of Part I.
+\item The \emph{Natural Number Game} is an entertaining way to practise the basics.
+\item The Lean community meets at \url{https://leanprover.zulipchat.com}. Beginners' questions are welcome there.
+\item Best of all, choose a theorem or a small program that \emph{you} care about, and prove it. You will learn more from one such project than from any book.
+\end{itemize}
+
+\begin{summary}
+\item A limit is a game: for every `ε`, answer with an `N`.
+\item `Tendsto f F G` covers all kinds of limits.
+\item `fun_prop` proves continuity of composed functions.
+\item `HasDerivAt` facts are combined with the rules of differentiation.
+\item Existence can be proved without computing, as with the intermediate value theorem.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_limit_mul {a : ℕ → ℝ} {L : ℝ} (h : HasLimit a L) :
+    HasLimit (fun n => 2 * a n) (2 * L) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_squeeze {a b : ℕ → ℝ} (h0 : ∀ n, 0 ≤ a n) (hab : ∀ n, a n ≤ b n)
+    (hb : HasLimit b 0) : HasLimit a 0 := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Show that $x^5 + x = 1$ has a solution between 0 and 1.
+\end{exercise}
+
+\begin{exercise}
+Find the derivative of $x^2 + 5x$ at a point $x$, and prove it.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_integral : ∫ x in (0 : ℝ)..2, x ^ 3 = 4 := by
+  sorry
+\end{lean}
+\end{exercise}

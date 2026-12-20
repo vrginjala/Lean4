@@ -1,0 +1,214 @@
+\chapter{Termination and Classic Algorithms}
+\label{ch:wellfounded}
+
+Many algorithms do not simply peel off one constructor at a time. Euclid's algorithm replaces $(a, b)$ by $(b, a \bmod b)$, and binary search cuts an interval in half. Lean accepts them, if we explain why they stop. This chapter shows how, and then proves both algorithms correct.
+
+\section{Telling Lean why a function stops}
+
+\begin{lean}
+def log2 (n : Nat) : Nat :=
+  if h : n ≤ 1 then 0
+  else 1 + log2 (n / 2)
+termination_by n
+
+#eval log2 1000     -- 9
+\end{lean}
+
+`termination_by n` names a \term{measure}: a natural number that becomes smaller in each recursive call. As a natural number cannot become smaller forever, the recursion ends. Here Lean had to show `n / 2 < n`, and it found the proof itself, using the assumption `h : ¬n ≤ 1`.
+
+The form `if h : c then ... else ...` gives a name to the condition, so that each branch knows whether it holds. It is called a \term{dependent if}. Without the name, the fact would not be available.
+
+If Lean cannot find the proof, provide it, either with a `have` before the recursive call, or after `decreasing_by`.
+
+\section{Euclid's algorithm}
+
+\begin{lean}
+def gcd (a b : Nat) : Nat :=
+  if h : b = 0 then a
+  else
+    have : a % b < b := Nat.mod_lt a (Nat.pos_of_ne_zero h)
+    gcd b (a % b)
+termination_by b
+
+#eval gcd 48 36      -- 12
+\end{lean}
+
+The measure is the second argument, and the remainder `a % b` is always smaller than `b`.
+
+What should it compute? The greatest common divisor is a number that divides both `a` and `b`, such that every common divisor divides it. A single statement captures all of this: \emph{the divisors of `gcd a b` are exactly the common divisors of `a` and `b`}.
+
+\begin{lean}
+theorem dvd_gcd_iff (d a b : Nat) : d ∣ gcd a b ↔ d ∣ a ∧ d ∣ b := by
+  fun_induction gcd a b with
+  | case1 a => simp
+  | case2 a b h _ ih =>
+    rw [ih]
+    constructor
+    · intro ⟨hb, hmod⟩
+      exact ⟨(Nat.dvd_mod_iff hb).mp hmod, hb⟩
+    · intro ⟨ha, hb⟩
+      exact ⟨hb, (Nat.dvd_mod_iff hb).mpr ha⟩
+\end{lean}
+
+The tactic `fun_induction` is made for such functions. It performs an induction that follows the recursion of `gcd`: one case for each path through the program, and an induction hypothesis for each recursive call. In the second case, `ih` speaks about `gcd b (a % b)`.
+
+The familiar properties follow at once:
+
+\begin{lean}
+theorem gcd_dvd_left (a b : Nat) : gcd a b ∣ a :=
+  ((dvd_gcd_iff (gcd a b) a b).mp (Nat.dvd_refl _)).left
+
+theorem gcd_comm (a b : Nat) : gcd a b = gcd b a := by
+  apply Nat.dvd_antisymm
+  · rw [dvd_gcd_iff]
+    exact ((dvd_gcd_iff _ a b).mp (Nat.dvd_refl _)).symm
+  · rw [dvd_gcd_iff]
+    exact ((dvd_gcd_iff _ b a).mp (Nat.dvd_refl _)).symm
+\end{lean}
+
+Good specifications are like this: one strong statement, from which the rest follows without looking at the program again.
+
+\section{Binary search}
+
+Binary search is famous for being difficult to get right. A published version contained an error that went unnoticed for years. We will write it in a general form.
+
+Let `p` be a test on numbers that is first `false`, and from some point on `true`. We look for that point, in the range from `lo` to `hi`:
+
+\begin{lean}
+def search (p : Nat → Bool) (lo hi : Nat) : Nat :=
+  if h : lo < hi then
+    let mid := (lo + hi) / 2
+    if p mid then search p lo mid
+    else search p (mid + 1) hi
+  else lo
+termination_by hi - lo
+\end{lean}
+
+The measure is the length of the interval, `hi - lo`. Lean proves by itself that both calls shrink it.
+
+We state the specification with three assumptions: `p` never goes back from `true` to `false`; everything below `lo` is `false`; and everything from `hi` on is `true`. The last two form the \term{invariant} of the search: they hold at the start, and each recursive call preserves them.
+
+\begin{lean}
+theorem search_spec (p : Nat → Bool) (lo hi : Nat)
+    (mono : ∀ i j, i ≤ j → p i = true → p j = true)
+    (hle : lo ≤ hi)
+    (hlo : ∀ i, i < lo → p i = false)
+    (hhi : ∀ i, hi ≤ i → p i = true) :
+    (∀ i, i < search p lo hi → p i = false) ∧
+    (∀ i, search p lo hi ≤ i → p i = true) := by
+  fun_induction search p lo hi with
+  | case1 lo hi h mid hp ih =>
+    apply ih
+    · omega
+    · exact hlo
+    · intro i hi'
+      exact mono mid i hi' hp
+  | case2 lo hi h mid hp ih =>
+    apply ih
+    · omega
+    · intro i hi'
+      cases hpi : p i with
+      | false => rfl
+      | true => exact absurd (mono i mid (by omega) hpi) hp
+    · exact hhi
+  | case3 lo hi h =>
+    have : lo = hi := by omega
+    subst this
+    exact ⟨hlo, hhi⟩
+\end{lean}
+
+There are three paths through the program, and three cases in the proof. In the first, `p mid` is true, so by `mono` everything from `mid` on is true, and the invariant holds for the interval from `lo` to `mid`. The second case is the mirror image. In the third, the interval is empty, and the invariant \emph{is} the result.
+
+\section{Using it: integer square roots}
+
+Thanks to the general form, one search solves many problems. The integer square root of `n` is the first `r` for which $(r+1)^2 > n$:
+
+\begin{lean}
+def isqrt (n : Nat) : Nat :=
+  search (fun r => decide (n < (r + 1) * (r + 1))) 0 n
+
+#eval isqrt 1000000     -- 1000
+#eval isqrt 99          -- 9
+\end{lean}
+
+It takes about 20 steps for a million. And correctness follows from `search_spec`, with no new induction:
+
+\begin{lean}
+theorem isqrt_spec (n : Nat) :
+    isqrt n * isqrt n ≤ n ∧ n < (isqrt n + 1) * (isqrt n + 1) := by
+  have spec := search_spec (fun r => decide (n < (r + 1) * (r + 1))) 0 n
+    (by
+      intro i j hij hi
+      have := of_decide_eq_true hi
+      have hm : (i + 1) * (i + 1) ≤ (j + 1) * (j + 1) :=
+        Nat.mul_le_mul (by omega) (by omega)
+      exact decide_eq_true (by omega))
+    (by omega)
+    (by intro i hi; omega)
+    (by
+      intro i hi
+      have hm : (n + 1) * 1 ≤ (i + 1) * (i + 1) :=
+        Nat.mul_le_mul (by omega) (by omega)
+      exact decide_eq_true (by omega))
+  obtain ⟨below, above⟩ := spec
+  constructor
+  · by_cases h0 : isqrt n = 0
+    · simp [h0]
+    · have h := of_decide_eq_false (below (isqrt n - 1) (by
+        change isqrt n - 1 < isqrt n
+        omega))
+      have hs : isqrt n - 1 + 1 = isqrt n := by omega
+      rw [hs] at h
+      omega
+  · exact of_decide_eq_true (above (isqrt n) (Nat.le_refl _))
+\end{lean}
+
+The proof checks the assumptions of `search_spec`, and then reads off the two halves of the claim: the result itself passes the test, and the number just before it does not.
+
+\section{Lexicographic measures}
+
+Sometimes no single number decreases, but a pair does, in the order of a dictionary: either the first component decreases, or it stays the same and the second decreases. The famous example is Ackermann's function:
+
+\begin{lean}
+def ack : Nat → Nat → Nat
+  | 0,     n     => n + 1
+  | m + 1, 0     => ack m 1
+  | m + 1, n + 1 => ack m (ack (m + 1) n)
+termination_by m n => (m, n)
+
+#eval ack 2 3      -- 9
+\end{lean}
+
+In each call either `m` becomes smaller, whatever happens to `n`, or `m` stays and `n` becomes smaller. The function grows faster than any tower of powers, and still Lean knows that it stops.
+
+\section{What is behind it}
+
+A relation is \term{well-founded} if it has no infinite descending chain. On the natural numbers, `<` is well-founded. `termination_by` turns your recursion into recursion along such a relation. Strong induction, from Chapter~\ref{ch:induction}, is the same principle for proofs.
+
+One practical consequence: functions defined in this way do not unfold by `rfl`, because Lean hides the complicated translation. Use `rw [gcd]`, `unfold gcd`, or `fun_induction` instead.
+
+\begin{summary}
+\item `termination_by` gives a measure that decreases.
+\item `if h : c` makes the condition available to proofs.
+\item `fun_induction f x` does an induction along the recursion of `f`.
+\item Find the invariant, and the proof of a search follows the program.
+\item General algorithms with strong specifications can be reused without new inductions.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Define `digits : Nat → List Nat`, the decimal digits of a number from right to left, so that `digits 123` is `[3, 2, 1]` and `digits 0` is `[]`.
+\end{exercise}
+
+\begin{exercise}
+Define `ofDigits : List Nat → Nat`, and prove `ofDigits (digits n) = n`, using `fun_induction`.
+\end{exercise}
+
+\begin{exercise}
+Prove that `gcd a a = a`, using `dvd_gcd_iff` and `Nat.dvd_antisymm`.
+\end{exercise}
+
+\begin{exercise}
+Use `search` to find the first power of two that is at least `n`: write `clog2 n`, the smallest `k` with $n \le 2^k$, and test it. (No proof is required.)
+\end{exercise}

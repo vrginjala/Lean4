@@ -1,0 +1,54 @@
+% A Lean 4 Primer. Compile twice or three times with:  xelatex main.tex
+\documentclass[11pt,oneside]{book}
+\input{preamble}
+
+\title{\Huge\bfseries A Lean 4 Primer\\[0.6em]
+  \Large\mdseries Programming, Proving, and Mathematics}
+\author{}
+\date{First edition, December 2026}
+
+\hypersetup{pdftitle={A Lean 4 Primer},
+  pdfsubject={An introduction to programming and proving in Lean 4}}
+
+\begin{document}
+\frontmatter
+\maketitle
+\tableofcontents
+\input{chapters/preface}
+
+\mainmatter
+\part{Programming in Lean}
+\input{chapters/ch01}  % Getting started
+\input{chapters/ch02}  % Expressions, types and functions
+\input{chapters/ch03}  % Data types
+\input{chapters/ch04}  % Recursion and lists
+\input{chapters/ch05}  % Polymorphism and type classes
+\input{chapters/ch06}  % Effects
+
+\part{Logic and Proof}
+\input{chapters/ch07}  % Propositions as types
+\input{chapters/ch08}  % Tactics
+\input{chapters/ch09}  % Quantifiers and equality
+\input{chapters/ch10}  % Induction
+\input{chapters/ch11}  % Automation
+\input{chapters/ch12}  % Inductive predicates and dependent types
+
+\part{Verified Programs}
+\input{chapters/ch13}  % Proving programs correct
+\input{chapters/ch14}  % Termination and classic algorithms
+\input{chapters/ch15}  % Case study: a verified compiler
+\input{chapters/ch16}  % Metaprogramming
+
+\part{Mathematics with Mathlib}
+\input{chapters/ch17}  % Projects and Mathlib
+\input{chapters/ch18}  % Algebra and inequalities
+\input{chapters/ch19}  % Sets, functions, sums and primes
+\input{chapters/ch20}  % Algebraic structures
+\input{chapters/ch21}  % Limits and calculus
+
+\appendix
+\input{appendices/tactics}
+\input{appendices/symbols}
+\input{appendices/errors}
+\input{appendices/solutions}
+\end{document}

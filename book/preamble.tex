@@ -1,0 +1,166 @@
+% Shared packages, fonts, colours and environments for the whole book.
+% Compile with XeLaTeX (Lean code uses Unicode symbols).
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[skins,breakable]{tcolorbox}
+\usepackage[hidelinks,unicode]{hyperref}
+
+% ---------- Fonts ----------
+% The code font needs mathematical symbols. The first one found is used.
+\IfFontExistsTF{Menlo}{\setmonofont{Menlo}[Scale=0.82]}{%
+\IfFontExistsTF{DejaVu Sans Mono}{\setmonofont{DejaVu Sans Mono}[Scale=0.82]}{%
+\IfFontExistsTF{JuliaMono}{\setmonofont{JuliaMono}[Scale=0.82]}{}}}
+% Symbols missing from the code font are taken from a mathematics font.
+\IfFontExistsTF{STIX Two Math}{\newfontfamily\leanfallback{STIX Two Math}[Scale=0.95]}{%
+\newfontfamily\leanfallback{latinmodern-math.otf}[Scale=0.95]}
+\newcommand{\leanglyph}[1]{\iffontchar\font"#1 \char"#1 \else
+  {\leanfallback\iffontchar\font"#1 \char"#1 \else\leanmissing{#1}\fi}\fi}
+% The small l of linear maps is in neither font.
+\newcommand{\leanmissing}[1]{\ifnum"#1="2097 \textsubscript{l}\else ?\fi}
+
+% ---------- Colours ----------
+\definecolor{leankeyword}{HTML}{7A1FA2}
+\definecolor{leantactic}{HTML}{0B5CAD}
+\definecolor{leancomment}{HTML}{5F6B6D}
+\definecolor{leanstring}{HTML}{A3470B}
+\definecolor{codeback}{HTML}{F6F7F9}
+\definecolor{coderule}{HTML}{0B5CAD}
+\definecolor{failback}{HTML}{FDF3F2}
+\definecolor{failrule}{HTML}{C0392B}
+\definecolor{tiprule}{HTML}{1E8449}
+\definecolor{warnrule}{HTML}{B9770E}
+
+% ---------- Lean listings ----------
+\input{leanunicode}
+\lstdefinelanguage{Lean}{
+  morekeywords=[1]{def,theorem,lemma,example,abbrev,instance,structure,class,
+    inductive,where,import,open,namespace,section,end,variable,universe,
+    extends,deriving,mutual,partial,noncomputable,private,protected,macro,
+    macro_rules,syntax,elab,notation,infixl,infixr,infix,prefix,postfix,
+    termination_by,decreasing_by,set_option,attribute,match,with,if,then,else,
+    let,have,show,from,fun,do,return,for,in,while,unless,try,catch,throw,mut,
+    by,at,calc,Type,Prop,Sort,break,continue,local,scoped,axiom},
+  morekeywords=[2]{intro,intros,exact,apply,refine,constructor,cases,rcases,
+    obtain,induction,rw,simp,simpa,omega,decide,rfl,ring,linarith,nlinarith,
+    norm_num,positivity,grind,unfold,split,exists,assumption,
+    contradiction,exfalso,ext,funext,congr,subst,generalize,generalizing,
+    push_cast,field_simp,fun_prop,gcongr,by_cases,by_contra,use,rintro,
+    specialize,trivial,sorry,fun_induction,first,repeat,all_goals,rename_i,
+    norm_cast,exact_mod_cast,convert,abel,group,tauto,injection,symm,nofun},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[n]{/-}{-/},
+  morestring=[b]",
+  alsoletter={_,'},
+}
+\lstset{
+  language=Lean,
+  basicstyle=\ttfamily\small,
+  keywordstyle=[1]\color{leankeyword},
+  keywordstyle=[2]\color{leantactic},
+  commentstyle=\color{leancomment},
+  stringstyle=\color{leanstring},
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  breakindent=2em,
+  upquote=true,
+  aboveskip=0.9em, belowskip=0.9em,
+}
+% Code that Lean accepts. check.py compiles every one of these.
+\lstnewenvironment{lean}{\lstset{backgroundcolor=\color{codeback},
+  frame=l,framerule=2pt,rulecolor=\color{coderule},framesep=8pt,
+  xleftmargin=12pt}}{}
+% Code that Lean must reject. check.py checks that it really does.
+\lstnewenvironment{leanfail}{\lstset{backgroundcolor=\color{failback},
+  frame=l,framerule=2pt,rulecolor=\color{failrule},framesep=8pt,
+  xleftmargin=12pt}}{}
+% Terminal commands, messages, goals and syntax patterns. Not checked.
+\lstnewenvironment{plain}{\lstset{language={},backgroundcolor=\color{white},
+  frame=single,framerule=0.4pt,rulecolor=\color{leancomment},framesep=6pt,
+  xleftmargin=10pt,xrightmargin=8pt}}{}
+% Inline code is written between backquotes. Use “ ” for quotation marks.
+% Everything between the quotes is printed literally. Lines may break at spaces.
+\ExplSyntaxOn
+\cs_new_protected:Npn \lean_char:n #1
+  {
+    \str_if_eq:nnTF {#1} { ~ } { \space }
+      {
+        \tex_iffontchar:D \tex_font:D `#1 \scan_stop: #1
+        \else:
+          {
+            \leanfallback
+            \tex_iffontchar:D \tex_font:D `#1 \scan_stop: #1
+            \else: \textsubscript{l} \fi:
+          }
+        \fi:
+      }
+  }
+\tl_new:N \l_lean_code_tl
+\cs_new_protected:Npn \lean_print:n #1
+  {
+    \mode_leave_vertical:
+    \group_begin:
+    \ttfamily
+    \tl_set:Ne \l_lean_code_tl { \tl_to_str:n {#1} }
+    \tl_replace_all:Nne \l_lean_code_tl { ~ } { \c_catcode_other_space_tl }
+    \tl_map_function:NN \l_lean_code_tl \lean_char:n
+    \group_end:
+  }
+\cs_generate_variant:Nn \tl_replace_all:Nnn { Nne }
+% The closing quote stays active, so this also works inside \emph{...}.
+\group_begin:
+\char_set_catcode_active:N \`
+\cs_new_protected:Npn \lean_inline:
+  {
+    \group_begin:
+    \cs_set_eq:NN \do \char_set_catcode_other:N
+    \dospecials
+    \lean_grab:w
+  }
+\cs_new_protected:Npn \lean_grab:w #1 ` { \group_end: \lean_print:n {#1} }
+\group_end:
+\ExplSyntaxOff
+\makeatletter
+\begingroup
+\catcode`\`=\active
+\expandafter\gdef\expandafter\leanbackquoteon\expandafter{%
+  \expandafter\protected\expandafter\def\expandafter`\expandafter{%
+  \csname lean_inline:\endcsname}\catcode96=\active}
+\endgroup
+\makeatother
+\AtBeginDocument{\leanbackquoteon}
+
+% ---------- Boxes ----------
+\newtcolorbox{bookbox}[2]{enhanced,breakable,colback=#1!4!white,colframe=#1,
+  boxrule=0pt,leftrule=2.5pt,arc=0pt,title={#2},fonttitle=\bfseries,
+  coltitle=#1!85!black,colbacktitle=#1!4!white,titlerule=0pt,
+  toptitle=4pt,left=8pt,right=8pt,before skip=1em,after skip=1em}
+\newenvironment{tip}[1][Tip]{\begin{bookbox}{tiprule}{#1}}{\end{bookbox}}
+\newenvironment{warning}[1][Watch out]{\begin{bookbox}{warnrule}{#1}}{\end{bookbox}}
+\newenvironment{bridge}[1][If you know Python or C++]%
+  {\begin{bookbox}{leantactic}{#1}}{\end{bookbox}}
+\newenvironment{summary}{\section*{Summary}
+  \addcontentsline{toc}{section}{Summary}\begin{itemize}[nosep]}{\end{itemize}}
+
+% ---------- Exercises ----------
+\newcounter{exercise}[chapter]
+\renewcommand{\theexercise}{\thechapter.\arabic{exercise}}
+\newcommand{\exercises}{\section*{Exercises}%
+  \addcontentsline{toc}{section}{Exercises}}
+\newenvironment{exercise}{\refstepcounter{exercise}\par\medskip\noindent
+  \textbf{Exercise \theexercise.}\ }{\par}
+% \solution{3.2} starts a solution in the appendix.
+\newcommand{\solution}[1]{\par\medskip\noindent\textbf{Solution #1.}\ }
+
+\newcommand{\term}[1]{\textbf{#1}}
+\setlength{\parskip}{0.35em}
+\setcounter{tocdepth}{1}
+\setlength{\emergencystretch}{3em}
+\raggedbottom

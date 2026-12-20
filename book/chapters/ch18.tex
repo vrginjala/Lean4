@@ -1,0 +1,231 @@
+\chapter{Algebra and Inequalities}
+\label{ch:algebra-tactics}
+
+School algebra takes up a surprising part of real proofs: expand, simplify, compare. Mathlib has excellent tactics for this. After this chapter, you will rarely do such steps by hand.
+
+\begin{lean}
+import Mathlib
+\end{lean}
+
+\section{Equations: ring and field\_simp}
+
+`ring` proves every equation that follows from the laws of commutative rings: expanding brackets, reordering, collecting terms.
+
+\begin{lean}
+example (x y : ℝ) : (x - y) * (x + y) = x ^ 2 - y ^ 2 := by
+  ring
+
+example (n : ℤ) : (n + 1) ^ 3 - n ^ 3 = 3 * n ^ 2 + 3 * n + 1 := by
+  ring
+\end{lean}
+
+It does not use assumptions, and it does not know that denominators are not zero. For fractions, first clear denominators with `field_simp`:
+
+\begin{lean}
+example (a b : ℝ) (ha : a ≠ 0) (hb : b ≠ 0) :
+    1 / a + 1 / b = (a + b) / (a * b) := by
+  field_simp
+  ring
+\end{lean}
+
+If the equation follows from \emph{other} equations, use `linear_combination`. You say how to combine them, and Lean checks the algebra:
+
+\begin{lean}
+example (x y : ℝ) (h1 : x + y = 5) (h2 : x - y = 1) : x = 3 := by
+  linear_combination (h1 + h2) / 2
+\end{lean}
+
+Adding the two equations and halving gives `x = 3`. The expression after the tactic says just that.
+
+\section{Numbers: norm\_num}
+
+`norm_num` evaluates expressions with concrete numbers. It can also decide, for example, whether a number is prime:
+
+\begin{lean}
+example : (2 : ℝ) / 3 + 1 / 6 < 1 := by
+  norm_num
+
+example : Nat.Prime 97 := by
+  norm_num
+
+example : ¬Nat.Prime 91 := by
+  norm_num
+\end{lean}
+
+\section{Linear inequalities: linarith}
+
+`linarith` proves inequalities that follow from your assumptions by adding them, and multiplying them by constants:
+
+\begin{lean}
+example (x y : ℝ) (h1 : x + 2 * y ≤ 10) (h2 : 3 ≤ y) : x ≤ 4 := by
+  linarith
+
+example (a b c : ℝ) (h1 : a < b) (h2 : b < c) : (a + b) / 2 < c := by
+  linarith
+\end{lean}
+
+It works on all ordered fields, such as `ℚ` and `ℝ`. For `ℕ` and `ℤ`, `omega` is usually better, because it knows that there is nothing between `0` and `1`.
+
+You may pass additional facts in brackets:
+
+\begin{lean}
+example (x : ℝ) : 0 ≤ x ^ 2 + 1 := by
+  linarith [sq_nonneg x]
+\end{lean}
+
+\section{Nonlinear inequalities: nlinarith and positivity}
+
+`positivity` proves goals of the form `0 < e`, `0 ≤ e` and `e ≠ 0`, by looking at how the expression is built:
+
+\begin{lean}
+example (x y : ℝ) (hx : 0 < x) : 0 < x * (y ^ 2 + 1) + Real.exp y := by
+  positivity
+\end{lean}
+
+`nlinarith` extends `linarith` by multiplying pairs of facts together. Most polynomial inequalities hide a square, and the art is to give the right one as a hint:
+
+\begin{lean}
+theorem two_mul_le (a b : ℝ) : 2 * a * b ≤ a ^ 2 + b ^ 2 := by
+  nlinarith [sq_nonneg (a - b)]
+\end{lean}
+
+Why this hint? `sq_nonneg (a - b)` says $0 \le (a-b)^2 = a^2 - 2ab + b^2$, and this is the claim. For longer inequalities, add several squares:
+
+\begin{lean}
+theorem three_squares (a b c : ℝ) :
+    a * b + b * c + c * a ≤ a ^ 2 + b ^ 2 + c ^ 2 := by
+  nlinarith [sq_nonneg (a - b), sq_nonneg (b - c), sq_nonneg (c - a)]
+\end{lean}
+
+Here is the inequality between the geometric and the arithmetic mean, for two numbers. The square root appears, so we bring in what we know about it:
+
+\begin{lean}
+theorem am_gm (a b : ℝ) (ha : 0 ≤ a) (hb : 0 ≤ b) :
+    √(a * b) ≤ (a + b) / 2 := by
+  rw [Real.sqrt_le_left (by positivity)]
+  nlinarith [sq_nonneg (a - b)]
+\end{lean}
+
+The theorem `Real.sqrt_le_left` says that `√x ≤ y` is equivalent to `x ≤ y ^ 2`, if `0 ≤ y`. This turns the goal into a polynomial inequality.
+
+\section{Monotonicity: gcongr}
+
+To show `f a ≤ f b` from `a ≤ b`, when the two sides have the same shape, use `gcongr`. It finds the places where they differ, and leaves those as goals, which it often closes from the assumptions:
+
+\begin{lean}
+example (a b x : ℝ) (h : a ≤ b) (hx : 0 ≤ x) :
+    a * x + 3 ≤ b * x + 3 := by
+  gcongr
+
+example (x y : ℝ) (h : x ≤ y) (hx : 0 ≤ x) : x ^ 5 + 1 ≤ y ^ 5 + 1 := by
+  gcongr
+\end{lean}
+
+\section{Calculations with inequalities}
+
+Combine these tactics with `calc`, and proofs look almost like a textbook:
+
+\begin{lean}
+theorem bound (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) :
+    x ^ 3 + 2 * x ≤ 3 := by
+  calc x ^ 3 + 2 * x
+      ≤ 1 ^ 3 + 2 * 1 := by gcongr
+    _ = 3             := by norm_num
+\end{lean}
+
+\section{Absolute values}
+
+The theorem `abs_lt` says that `|x| < c` is equivalent to `-c < x ∧ x < c`. After rewriting with it, the absolute value is gone, and `linarith` can do the rest:
+
+\begin{lean}
+theorem near (x y : ℝ) (hx : |x - 1| < 1 / 2) (hy : |y - 2| < 1 / 2) :
+    |x + y - 3| < 1 := by
+  rw [abs_lt] at *
+  constructor <;> linarith
+\end{lean}
+
+This pattern is the heart of proofs about limits, as you will see in Chapter~\ref{ch:calculus}.
+
+\section{Solving an equation}
+
+Let us find all real solutions of $x^2 - 5x + 6 = 0$. The plan is the usual one: factor, and use the fact that a product is zero only if a factor is.
+
+\begin{lean}
+theorem quadratic (x : ℝ) : x ^ 2 - 5 * x + 6 = 0 ↔ x = 2 ∨ x = 3 := by
+  constructor
+  · intro h
+    have hfactor : (x - 2) * (x - 3) = 0 := by
+      linear_combination h
+    rcases mul_eq_zero.mp hfactor with h2 | h3
+    · left
+      linarith
+    · right
+      linarith
+  · rintro (rfl | rfl) <;> norm_num
+\end{lean}
+
+In the last line, the pattern `rfl` in `rintro` uses the equation `x = 2` at once, by putting 2 for `x` everywhere.
+
+\section{Choosing the tactic}
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Goal & Tactic \\
+\midrule
+equation, true for all values & `ring` \\
+equation with fractions & `field_simp`, then `ring` \\
+equation that follows from equations & `linear_combination` \\
+concrete numbers & `norm_num` \\
+linear inequality over `ℝ` & `linarith` \\
+linear, over `ℕ` or `ℤ` & `omega` \\
+polynomial inequality & `nlinarith` with squares \\
+`0 < e` or `0 ≤ e` & `positivity` \\
+both sides have the same shape & `gcongr` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{summary}
+\item `ring` expands and compares; it uses no assumptions.
+\item `linarith` combines linear facts; `nlinarith` needs hints for nonlinear ones.
+\item Give `nlinarith` the square that makes the inequality true.
+\item `calc` together with `gcongr` gives readable estimates.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_system (x y : ℝ) (h1 : 2 * x + y = 7) (h2 : x - y = 2) : x = 3 := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_four (a b : ℝ) : 4 * a * b ≤ (a + b) ^ 2 := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+The sum of a positive number and its reciprocal is at least 2:
+\begin{lean}
+theorem ex_recip (x : ℝ) (hx : 0 < x) : 2 ≤ x + 1 / x := by
+  sorry
+\end{lean}
+Hint: first show that `x + 1 / x - 2 = (x - 1) ^ 2 / x`.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_abs_sq (x : ℝ) (h : |x| ≤ 2) : x ^ 2 ≤ 4 := by
+  sorry
+\end{lean}
+Hint: `abs_le`.
+\end{exercise}
+
+\begin{exercise}
+Find all real solutions of $x^2 = x$, stated and proved as in `quadratic`.
+\end{exercise}

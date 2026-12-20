@@ -1,0 +1,41 @@
+\chapter{Understanding Error Messages}
+\label{app:errors}
+
+Error messages look daunting at first, but there are only a few common kinds. Read the \emph{first} error in the file first, since later ones are often consequences of it.
+
+\section*{type mismatch}
+You gave something of one type where another was expected. The message shows both. Compare them carefully. Common causes are swapped arguments, a missing argument, and `ℕ` in place of `ℝ`.
+
+\section*{unknown identifier}
+Lean does not know the name. Check the spelling and the capital letters. Perhaps the name lives in a namespace that you have not opened, or the file lacks an `import`.
+
+\section*{function expected}
+You wrote two things next to each other, so Lean takes the first for a function. Often an operator, a comma, or a line break is missing.
+
+\section*{failed to synthesize instance}
+Lean needs to know how to do something with a type, and no instance says how. For `BEq` or `Repr`, add `deriving`. For generic code, add an assumption such as `[BEq α]`. If the instance is `Decidable`, you used an undecidable statement in an `if`.
+
+\section*{unsolved goals}
+The proof is incomplete. The message shows what remains. This is the most helpful error of all: place the cursor at the end of your proof, and continue.
+
+\section*{did not find an occurrence of the pattern}
+`rw` could not find the left side of your equation in the goal. The text must match up to the names of variables. Look at the grouping, unfold definitions, or use `← h`. If the term occurs under a `fun` or a `∑`, use `simp only` instead of `rw`.
+
+\section*{fail to show termination}
+Lean cannot see that a recursive function stops. Add `termination_by`, and make sure that the necessary facts are available, with `if h : ...`. See Chapter~\ref{ch:wellfounded}.
+
+\section*{don't know how to synthesize placeholder, or implicit argument}
+Lean could not work out a missing value. Give it explicitly, as in `f (α := Nat) x`, or add a type with `(e : T)`.
+
+\section*{omega could not prove the goal}
+The message lists the facts that it considered, and values that would be a counterexample. Check whether your goal is really true for those values. If it is, a necessary fact is missing: add it with `have`. Products of variables are the other usual cause.
+
+\section*{linarith failed to find a contradiction}
+Perhaps the claim does not follow linearly. Try `nlinarith` with a hint, or supply the missing fact in brackets.
+
+\section*{maximum recursion depth, or deterministic timeout}
+Something takes too long, or runs in circles. With `simp`, suspect an equation that can be used again and again. Split the proof into smaller steps with `have`.
+
+\begin{tip}[Asking for help]
+When you ask other people for help, for example on the Lean Zulip chat, post a \emph{minimal working example}: complete code, with imports, that anyone can paste and run, and that shows the problem. Surprisingly often, you will find the answer while preparing it.
+\end{tip}

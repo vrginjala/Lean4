@@ -1,0 +1,283 @@
+\chapter{Induction}
+\label{ch:induction}
+
+How can a finite proof cover infinitely many numbers? The answer is \term{induction}, the most important proof method in this book. If you understand recursion, you already understand it: induction is recursion that returns a proof.
+
+\section{Induction on natural numbers}
+
+To prove that `P n` holds for every natural number, it is enough to show two things:
+
+\begin{description}
+\item[The base case:] `P 0` holds.
+\item[The induction step:] if `P k` holds, then so does `P (k + 1)`.
+\end{description}
+
+Think of a row of dominoes. The first one falls, and each one knocks over the next, so all of them fall.
+
+Here is the fact that `rfl` could not prove in the last chapter:
+
+\begin{lean}
+theorem zero_add (n : Nat) : 0 + n = n := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    rw [← Nat.add_assoc, ih]
+\end{lean}
+
+In the step, the InfoView shows:
+
+\begin{plain}
+k : Nat
+ih : 0 + k = k
+⊢ 0 + (k + 1) = k + 1
+\end{plain}
+
+The assumption `ih` is the \term{induction hypothesis}: what we want to prove, but for the smaller number `k`. We regroup `0 + (k + 1)` into `(0 + k) + 1`, and then `ih` turns `0 + k` into `k`.
+
+\begin{tip}[The key question]
+In an induction step, always ask: \emph{how can I make the left side of `ih` appear in the goal?} Most steps consist of unfolding a definition once, and then using `ih`.
+\end{tip}
+
+\section{Proving facts about your own functions}
+
+\begin{lean}
+def sumTo : Nat → Nat
+  | 0     => 0
+  | n + 1 => (n + 1) + sumTo n
+
+theorem sumTo_formula (n : Nat) : 2 * sumTo n = n * (n + 1) := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    calc 2 * sumTo (k + 1)
+        = 2 * ((k + 1) + sumTo k)     := by rw [sumTo]
+      _ = 2 * (k + 1) + 2 * sumTo k   := by rw [Nat.mul_add]
+      _ = 2 * (k + 1) + k * (k + 1)   := by rw [ih]
+      _ = (2 + k) * (k + 1)           := by rw [Nat.add_mul]
+      _ = (k + 1) * (k + 1 + 1)       := by
+            rw [Nat.mul_comm, Nat.add_comm 2 k]
+\end{lean}
+
+This is the formula $1 + 2 + \dots + n = n(n+1)/2$. We state it without division, because division on `Nat` rounds down. Notice `rw [sumTo]`: with the name of a function, `rw` uses its defining equations, so this step unfolds `sumTo (k + 1)` once.
+
+\section{Induction on lists}
+
+Every inductive type has its own induction principle, with one case for each constructor. For lists, prove the claim for `[]`; then, assuming it for `xs`, prove it for `x :: xs`.
+
+\begin{lean}
+def len {α : Type} : List α → Nat
+  | []      => 0
+  | _ :: xs => len xs + 1
+
+theorem len_append {α : Type} (xs ys : List α) :
+    len (xs ++ ys) = len xs + len ys := by
+  induction xs with
+  | nil =>
+    rw [List.nil_append, len, Nat.zero_add]
+  | cons x xs ih =>
+    rw [List.cons_append, len, ih, len]
+    omega
+\end{lean}
+
+The tactic `simp` can do such steps in one go. Give it the functions to unfold and the facts to use:
+
+\begin{lean}
+theorem len_append' {α : Type} (xs ys : List α) :
+    len (xs ++ ys) = len xs + len ys := by
+  induction xs with
+  | nil => simp [len]
+  | cons x xs ih =>
+    simp [len, ih]
+    omega
+\end{lean}
+
+Chapter~\ref{ch:automation} says more about `simp`. From here on we will use it for routine steps.
+
+\section{Finding the right helper lemma}
+
+Let us prove that reversing a list twice gives the original back.
+
+\begin{lean}
+def rev {α : Type} : List α → List α
+  | []      => []
+  | x :: xs => rev xs ++ [x]
+\end{lean}
+
+If you start an induction, you will get stuck at this goal:
+
+\begin{plain}
+ih : rev (rev xs) = xs
+⊢ rev (rev xs ++ [x]) = x :: xs
+\end{plain}
+
+The hypothesis is about `rev (rev xs)`, but the goal has `rev (rev xs ++ [x])`. We need to know how `rev` behaves on `++`. That is a separate fact, so we prove it first, as a lemma:
+
+\begin{lean}
+theorem rev_append {α : Type} (xs ys : List α) :
+    rev (xs ++ ys) = rev ys ++ rev xs := by
+  induction xs with
+  | nil => simp [rev]
+  | cons x xs ih => simp [rev, ih]
+
+theorem rev_rev {α : Type} (xs : List α) : rev (rev xs) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [rev, rev_append, ih]
+\end{lean}
+
+Getting stuck is not a failure. The stuck goal tells you which lemma is missing. Finding such lemmas is the creative part of proving, just as finding the right helper functions is the creative part of programming.
+
+\section{Generalizing the statement}
+\label{sec:generalizing}
+
+In Chapter~\ref{ch:recursion} we wrote a sum with an accumulator, and promised to prove it correct:
+
+\begin{lean}
+def sum : List Nat → Nat
+  | []      => 0
+  | x :: xs => x + sum xs
+
+def sumAcc (acc : Nat) : List Nat → Nat
+  | []      => acc
+  | x :: xs => sumAcc (acc + x) xs
+\end{lean}
+
+We want `sumAcc 0 xs = sum xs`. A direct induction fails. In the step, the goal contains `sumAcc (0 + x) xs`, but the hypothesis only speaks about `sumAcc 0 xs`. The accumulator has changed.
+
+The solution is to prove \emph{more}: a statement about every accumulator.
+
+\begin{lean}
+theorem sumAcc_eq (acc : Nat) (xs : List Nat) :
+    sumAcc acc xs = acc + sum xs := by
+  induction xs generalizing acc with
+  | nil => simp [sumAcc, sum]
+  | cons x xs ih =>
+    rw [sumAcc, ih, sum]
+    omega
+
+theorem sumAcc_correct (xs : List Nat) : sumAcc 0 xs = sum xs := by
+  rw [sumAcc_eq, Nat.zero_add]
+\end{lean}
+
+`generalizing acc` makes the hypothesis a statement about all accumulators: `ih : ∀ acc, sumAcc acc xs = acc + sum xs`. So it can be used with `acc + x`.
+
+It seems strange that a stronger statement is easier to prove. But in an induction you also get to \emph{assume} the statement, so a stronger one gives you a stronger tool. This is one of the great tricks of the trade.
+
+\begin{warning}
+If the induction hypothesis “almost” fits, but mentions the wrong value of some variable, you need `generalizing`.
+\end{warning}
+
+\section{Induction on trees}
+
+With two subtrees, you get two induction hypotheses:
+
+\begin{lean}
+inductive Tree (α : Type) where
+  | leaf
+  | node (left : Tree α) (value : α) (right : Tree α)
+
+namespace Tree
+
+def size {α : Type} : Tree α → Nat
+  | leaf       => 0
+  | node l _ r => l.size + 1 + r.size
+
+def mirror {α : Type} : Tree α → Tree α
+  | leaf       => leaf
+  | node l v r => node r.mirror v l.mirror
+
+theorem mirror_mirror {α : Type} (t : Tree α) : t.mirror.mirror = t := by
+  induction t with
+  | leaf => rfl
+  | node l v r ihl ihr => simp [mirror, ihl, ihr]
+
+theorem size_mirror {α : Type} (t : Tree α) : t.mirror.size = t.size := by
+  induction t with
+  | leaf => rfl
+  | node l v r ihl ihr =>
+    simp [mirror, size, ihl, ihr]
+    omega
+
+end Tree
+\end{lean}
+
+\section{Strong induction}
+
+Sometimes the claim for `n` does not depend on `n - 1`, but on some other smaller number. \term{Strong induction} lets you assume the claim for \emph{all} smaller numbers. Here we show that every positive number is a power of two times an odd number:
+
+\begin{lean}
+theorem two_power_odd (n : Nat) (h : 0 < n) :
+    ∃ k m, n = 2 ^ k * m ∧ m % 2 = 1 := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    by_cases hodd : n % 2 = 1
+    · exact ⟨0, n, by simp, hodd⟩
+    · obtain ⟨k, m, hkm, hm⟩ := ih (n / 2) (by omega) (by omega)
+      refine ⟨k + 1, m, ?_, hm⟩
+      have h2 : n = 2 * (n / 2) := by omega
+      rw [h2, hkm, Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc]
+\end{lean}
+
+If `n` is odd, we are done with `k = 0`. If it is even, we use the claim for `n / 2`, which is smaller. The hypothesis `ih` asks for a proof of that (the first `by omega`), and also that `n / 2` is positive (the second).
+
+\section{Induction as recursion}
+
+We said that induction is recursion. Lean takes this literally. A theorem can be written by pattern matching, and call itself:
+
+\begin{lean}
+theorem zero_add' : ∀ n : Nat, 0 + n = n
+  | 0     => rfl
+  | n + 1 => congrArg (· + 1) (zero_add' n)
+\end{lean}
+
+The recursive call `zero_add' n` \emph{is} the induction hypothesis. Termination checking, which seemed a nuisance in Chapter~\ref{ch:recursion}, is exactly what forbids circular arguments.
+
+\begin{summary}
+\item Induction has one case per constructor, with a hypothesis for each smaller part.
+\item In the step, unfold once, then use the hypothesis.
+\item A stuck goal suggests the lemma that you need.
+\item Prove a more general statement if the hypothesis does not fit: `generalizing`.
+\item Strong induction assumes the claim for all smaller numbers.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_succ_add (m n : Nat) : (m + 1) + n = (m + n) + 1 := by
+  sorry
+\end{lean}
+Prove it by induction, without `omega`.
+\end{exercise}
+
+\begin{exercise}
+Define `sumOdd n` as the sum of the first `n` odd numbers $1 + 3 + 5 + \cdots$, by recursion, and prove that it equals `n * n`. Hint: `grind` can do the algebra in the step.
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_len_rev {α : Type} (xs : List α) : len (rev xs) = len xs := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Here is a fast reverse with an accumulator. State and prove that it agrees with `rev`.
+\begin{lean}
+def revAcc {α : Type} (acc : List α) : List α → List α
+  | []      => acc
+  | x :: xs => revAcc (x :: acc) xs
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+def Tree.toList {α : Type} : Tree α → List α
+  | leaf       => []
+  | node l v r => l.toList ++ [v] ++ r.toList
+
+theorem ex_mirror_toList {α : Type} (t : Tree α) :
+    t.mirror.toList = rev t.toList := by
+  sorry
+\end{lean}
+\end{exercise}

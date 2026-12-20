@@ -1,0 +1,247 @@
+\chapter{Inductive Predicates and Dependent Types}
+\label{ch:dependent}
+
+So far, inductive types described data, and predicates were built from `∀`, `∃` and equations. This chapter brings the two together. First we define \emph{properties} inductively. Then we let types depend on values, so that a type can say precisely what a program must deliver.
+
+\section{Defining a property by rules}
+
+When is a number even? One answer gives rules: zero is even; and if `n` is even, then so is `n + 2`. Nothing else is. This translates directly:
+
+\begin{lean}
+inductive Even : Nat → Prop where
+  | zero : Even 0
+  | add_two (n : Nat) (h : Even n) : Even (n + 2)
+\end{lean}
+
+It looks like a data type, but its result is in `Prop`. The constructors are the rules, and a proof that a number is even is built by applying them:
+
+\begin{lean}
+theorem four_even : Even 4 :=
+  .add_two 2 (.add_two 0 .zero)
+\end{lean}
+
+\subsection*{Using such a proof}
+
+If somebody gives us a proof of `Even n`, it must have been made by one of the rules. So we can do a case distinction, or an induction, \emph{on the proof}:
+
+\begin{lean}
+theorem even_double {n : Nat} (h : Even n) : ∃ k, n = 2 * k := by
+  induction h with
+  | zero => exact ⟨0, rfl⟩
+  | add_two m _ ih =>
+    obtain ⟨k, hk⟩ := ih
+    exact ⟨k + 1, by omega⟩
+\end{lean}
+
+This is called \term{rule induction}. There is one case for each rule. In the second, `m` is even, and the claim holds for `m`.
+
+It also works for showing that something is \emph{not} even. Which rule could have produced `Even 3`? Only `add_two`, from `Even 1`. And `Even 1` fits no rule at all. `cases` discovers this:
+
+\begin{lean}
+theorem three_not_even : ¬Even 3 := by
+  intro h
+  cases h with
+  | add_two _ h' => cases h'
+\end{lean}
+
+The last `cases` leaves no goal, because no rule matches `1`.
+
+\section{Reachability}
+
+Inductive predicates are the natural way to say “can be reached by any number of steps”. Let `step a b` mean that one can go from `a` to `b` directly. Then:
+
+\begin{lean}
+inductive Reach {α : Type} (step : α → α → Prop) : α → α → Prop where
+  | refl (a : α) : Reach step a a
+  | head {a b c : α} (h : step a b) (rest : Reach step b c) : Reach step a c
+
+theorem Reach.trans {α : Type} {step : α → α → Prop} {a b c : α}
+    (h1 : Reach step a b) (h2 : Reach step b c) : Reach step a c := by
+  induction h1 with
+  | refl => exact h2
+  | head h _ ih => exact .head h (ih h2)
+\end{lean}
+
+This pattern describes paths in a graph, runs of a machine, derivations in a grammar, and executions of a program. You will meet it again when we give meaning to a programming language.
+
+A typical use is an \term{invariant}. If a property is preserved by every step, it is preserved by any number of steps:
+
+\begin{lean}
+theorem Reach.invariant {α : Type} {step : α → α → Prop} (Inv : α → Prop)
+    (hstep : ∀ a b, step a b → Inv a → Inv b)
+    {a b : α} (h : Reach step a b) (ha : Inv a) : Inv b := by
+  induction h with
+  | refl => exact ha
+  | head h _ ih => exact ih (hstep _ _ h ha)
+\end{lean}
+
+This small theorem solves puzzles. Start with the number 1. In each step you may add 6, or double the number. Can you ever reach 3? No, because no number that you reach is divisible by 3:
+
+\begin{lean}
+inductive Puzzle : Nat → Nat → Prop where
+  | add (n : Nat) : Puzzle n (n + 6)
+  | double (n : Nat) : Puzzle n (2 * n)
+
+theorem cannot_reach_three : ¬Reach Puzzle 1 3 := by
+  intro h
+  have key : 3 % 3 ≠ 0 := by
+    apply h.invariant (fun n => n % 3 ≠ 0)
+    · intro a b hab ha
+      cases hab <;> omega
+    · decide
+  contradiction
+\end{lean}
+
+\section{Types that depend on values}
+
+We now turn to data. `Vec α n` is the type of lists with \emph{exactly} `n` elements:
+
+\begin{lean}
+inductive Vec (α : Type) : Nat → Type where
+  | nil : Vec α 0
+  | cons {n : Nat} (x : α) (xs : Vec α n) : Vec α (n + 1)
+\end{lean}
+
+The length is part of the type. `Vec Nat 2` and `Vec Nat 3` are different types. This is called a \term{dependent type}. It lets a function promise things in its type:
+
+\begin{lean}
+namespace Vec
+
+def toList {α : Type} {n : Nat} : Vec α n → List α
+  | nil       => []
+  | cons x xs => x :: xs.toList
+
+def head {α : Type} {n : Nat} : Vec α (n + 1) → α
+  | cons x _ => x
+
+def zipWith {α β γ : Type} {n : Nat} (f : α → β → γ) :
+    Vec α n → Vec β n → Vec γ n
+  | nil,       nil       => nil
+  | cons x xs, cons y ys => cons (f x y) (zipWith f xs ys)
+
+def append {α : Type} {m n : Nat} : Vec α m → Vec α n → Vec α (n + m)
+  | nil,       ys => ys
+  | cons x xs, ys => cons x (append xs ys)
+
+end Vec
+
+#eval (Vec.zipWith (· + ·) (.cons 1 (.cons 2 .nil))
+  (.cons 10 (.cons 20 .nil))).toList
+\end{lean}
+
+The result is `[11, 22]`. Look at what is \emph{missing}. `head` has no case for the empty vector, since a vector of length `n + 1` cannot be empty. `zipWith` has no case for different lengths. Lean knows that these cases are impossible. Taking the head of an empty vector is a type error:
+
+\begin{leanfail}
+#eval (Vec.nil : Vec Nat 0).head
+\end{leanfail}
+
+\begin{bridge}
+\texttt{std::array<int, N>} in C++ has its length in the type as well, but there `N` must be a constant that is known to the compiler. In Lean it can be any expression, including a number that the user types in while the program runs.
+\end{bridge}
+
+There is a price. The type `Vec α (n + m)` in `append` was chosen with care. With `Vec α (m + n)`, the definition would be rejected, because `0 + n` is not `n` \emph{by computation}, as we saw in Chapter~\ref{ch:equality}. Such friction is common with dependent types.
+
+\section{Subtypes: a value with a proof}
+
+Often it is simpler to keep an ordinary type, and attach a proof. The \term{subtype} `{ x : α // P x }` contains the values of `α` that satisfy `P`. An element is a pair: a value, and a proof about it.
+
+\begin{lean}
+def Positive := { n : Nat // 0 < n }
+
+def five : Positive := ⟨5, by decide⟩
+
+def divideBy (a : Nat) (b : Positive) : Nat := a / b.val
+
+#eval divideBy 17 five      -- 3
+\end{lean}
+
+It is impossible to call `divideBy` with zero. The caller has to supply the proof. The proof costs nothing when the program runs, as proofs are erased by the compiler.
+
+`Fin n`, the type of numbers below `n`, is made the same way. It is the perfect type for an index:
+
+\begin{lean}
+def third : Fin 5 := 2
+
+#eval third.val       -- 2
+#check third.isLt     -- third.isLt : ↑third < 5
+\end{lean}
+
+\section{Precise results}
+
+With subtypes, the result type of a function can be its whole specification. This function must return a half of `n`, and prove it; the type leaves no room for a mistake:
+
+\begin{lean}
+def half (n : Nat) (h : n % 2 = 0) : { k : Nat // n = 2 * k } :=
+  ⟨n / 2, by omega⟩
+
+#eval (half 10 (by decide)).val     -- 5
+\end{lean}
+
+There are then two styles of verification:
+
+\begin{description}
+\item[Intrinsic:] put the property in the type, as in `half`. Program and proof are written together.
+\item[Extrinsic:] write an ordinary function, and prove theorems about it afterwards, as in Chapter~\ref{ch:induction}.
+\end{description}
+
+Use the first for simple properties that every caller needs, such as index bounds. Use the second for everything else. It keeps the program readable, and you can add more theorems later. We follow the second style in most of Part III.
+
+\section{Dependent functions}
+
+We can now understand `∀` completely. In the type of `half`, the \emph{type} of the result mentions the \emph{value} of the argument `n`. Such a function type is written `(n : Nat) → ...`. And `∀ n, P n` is exactly the same thing: a function that, given `n`, returns an element of a type that depends on `n`, namely a proof of `P n`.
+
+\begin{lean}
+example : (∀ n : Nat, n = n) = ((n : Nat) → n = n) := rfl
+\end{lean}
+
+So Lean has a single notion, the dependent function type. The ordinary arrow `A → B` is the special case in which `B` does not depend on the argument. Functions, implications and “for all” are one and the same.
+
+Types have types as well. `Nat : Type`, and `Type : Type 1`, and so on, in an infinite tower of \term{universes}. If a type could contain itself, there would be a contradiction, like the famous set of all sets that do not contain themselves. You seldom have to think about it.
+
+\begin{lean}
+#check Type         -- Type : Type 1
+#check Prop         -- Prop : Type
+\end{lean}
+
+\begin{summary}
+\item An inductive predicate defines a property by its rules.
+\item Rule induction proves something about everything that the rules can produce.
+\item A dependent type mentions a value, as in `Vec α n` and `Fin n`.
+\item `{ x // P x }` is a value together with a proof about it.
+\item `→` and `∀` are both the dependent function type.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+\begin{lean}
+theorem ex_even_add {m n : Nat} (hm : Even m) (hn : Even n) : Even (m + n) := by
+  sorry
+\end{lean}
+Hint: use induction on `hn`.
+\end{exercise}
+
+\begin{exercise}
+Prove the converse of `even_double`:
+\begin{lean}
+theorem ex_double_even (k : Nat) : Even (2 * k) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Add a step at the end of a path:
+\begin{lean}
+theorem ex_tail {α : Type} {step : α → α → Prop} {a b c : α}
+    (h : Reach step a b) (hbc : step b c) : Reach step a c := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Write `Vec.map`, and prove that `(v.map f).toList = v.toList.map f`.
+\end{exercise}
+
+\begin{exercise}
+Define an inductive predicate `Mem a xs`, for “`a` occurs in the list `xs`”, with two rules. Prove `Mem 2 [1, 2, 3]`, and `¬Mem 5 [1]`.
+\end{exercise}

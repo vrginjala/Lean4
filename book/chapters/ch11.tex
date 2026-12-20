@@ -1,0 +1,252 @@
+\chapter{Automation}
+\label{ch:automation}
+
+Nobody wants to prove $2(a+b) = 2a + 2b$ from first principles every day. Lean has powerful tactics that handle routine steps, so that you can concentrate on the ideas. This chapter explains the main ones, what each is good for, and how to recognize when to use which.
+
+\section{simp: simplify}
+
+`simp` rewrites the goal again and again, using a large collection of equations from the library, each from left to right, until nothing more applies. If it arrives at `True`, the goal is closed.
+
+\begin{lean}
+example (xs : List Nat) : (xs ++ []).length + 0 = xs.length := by
+  simp
+
+example (a b : Nat) (h : a = b) : (a == b) = true := by
+  simp [h]
+\end{lean}
+
+(`example` is a theorem without a name.) In square brackets you add things to use: assumptions, theorems, or functions to unfold.
+
+\begin{lean}
+def double (n : Nat) : Nat := n + n
+
+example (n : Nat) (h : n = 4) : double n = 8 := by
+  simp [double, h]
+\end{lean}
+
+The useful variations are:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Form & Meaning \\
+\midrule
+`simp [a, b]` & also use `a` and `b` \\
+`simp at h` & simplify the assumption `h` \\
+`simp at *` & simplify everything \\
+`simp only [a, b]` & use \emph{nothing but} `a` and `b` \\
+`simp [-a]` & do not use `a` \\
+`simp_all` & simplify goal and assumptions with each other \\
+`simpa using h` & simplify the goal and `h`, and then use `h` \\
+`simp?` & report which facts were used \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+`simpa using h` deserves special mention. It fits the common situation where you have \emph{almost} what you need:
+
+\begin{lean}
+example (xs : List Nat) (h : 0 < (xs ++ []).length) : 0 < xs.length := by
+  simpa using h
+\end{lean}
+
+You can teach `simp` your own equations, with an attribute:
+
+\begin{lean}
+def twice (f : Nat → Nat) (n : Nat) : Nat := f (f n)
+
+@[simp] theorem twice_apply (f : Nat → Nat) (n : Nat) :
+    twice f n = f (f n) := rfl
+
+example : twice (· + 3) 4 = 10 := by
+  simp
+\end{lean}
+
+Mark an equation with `@[simp]` only if its right side is simpler than its left side. A rule that makes things more complicated, or two rules that undo each other, can send `simp` in circles.
+
+\begin{tip}[Use simp to finish, not in the middle]
+What `simp` produces may change between versions of the library. If `simp` \emph{closes} the goal, that is harmless. If more steps follow it, they may break one day. In that position, run `simp?`, and replace it by the `simp only [...]` that it suggests.
+\end{tip}
+
+\section{omega: linear arithmetic on whole numbers}
+
+`omega` decides statements about `Nat` and `Int` that use addition, subtraction, multiplication by constants, division and remainder by constants, comparisons, and logical connectives. It uses your assumptions automatically.
+
+\begin{lean}
+example (a b : Nat) (h1 : a < b) (h2 : b < a + 2) : b = a + 1 := by
+  omega
+
+example (n : Nat) (h : n % 4 = 3) : n % 2 = 1 := by
+  omega
+
+example (a b : Int) (h : 2 * a + 1 = 2 * b) : False := by
+  omega
+\end{lean}
+
+It understands that subtraction on `Nat` is cut off at zero, which makes it invaluable for index calculations:
+
+\begin{lean}
+example (i n : Nat) (h : i < n) : n - 1 - i < n := by
+  omega
+\end{lean}
+
+It does not understand products of variables. `a * b` is just an unknown number to it:
+
+\begin{leanfail}
+example (a b : Nat) (h : 0 < a) (h' : 0 < b) : 0 < a * b := by
+  omega
+\end{leanfail}
+
+For this you need a theorem: `Nat.mul_pos h h'`.
+
+\section{decide: just compute it}
+
+`decide` proves a statement by running a decision procedure for it. It is suitable for concrete statements, and for “for all” statements over small finite types:
+
+\begin{lean}
+example : 17 % 5 = 2 ∧ ¬(3 ∣ 10) := by decide
+
+example : ∀ a b : Bool, (a && b) = (b && a) := by decide
+
+example : ∀ x : Fin 10, x.val < 20 := by decide
+\end{lean}
+
+The symbol `∣` (type \verb|\mid|) means “divides”. It is not the vertical bar on your keyboard. `Fin 10` is the type of numbers below 10, so Lean checks ten cases. `decide` cannot do anything with a statement about \emph{all} natural numbers, as there are infinitely many cases.
+
+\section{split: take apart if and match}
+
+When the goal contains an `if` or a `match`, `split` makes one goal for each branch, with the condition as an assumption:
+
+\begin{lean}
+def maximum (a b : Nat) : Nat := if a ≤ b then b else a
+
+theorem le_maximum (a b : Nat) : a ≤ maximum a b ∧ b ≤ maximum a b := by
+  unfold maximum
+  split
+  · omega
+  · omega
+\end{lean}
+
+`unfold maximum` replaces the name by its definition. The combination “unfold, split, omega” proves many facts about programs with conditions.
+
+\section{grind: a general-purpose finisher}
+
+`grind` is a newer tactic that combines several methods: it collects equalities, instantiates theorems, splits cases, and does arithmetic and algebra. It is often worth trying when the goal follows from your assumptions by some messy, but uncreative, combination:
+
+\begin{lean}
+example (a b c : Nat) (f : Nat → Nat) (h1 : a = b) (h2 : f b = c) :
+    f a = c := by
+  grind
+
+example (x y : Int) (h : x = y + 1) : x * x = y * y + 2 * y + 1 := by
+  grind
+
+example (P Q R : Prop) (h1 : P ∨ Q) (h2 : P → R) (h3 : Q → R) : R := by
+  grind
+\end{lean}
+
+\section{bv\_decide: machine integers}
+
+`BitVec 32` is the type of 32-bit words, with arithmetic that wraps around, as for \texttt{uint32\_t} in C. `bv_decide` proves statements about them, by handing the problem to an external solver and then verifying its answer:
+
+\begin{lean}
+import Std.Tactic.BVDecide
+
+-- Swapping two variables with xor really works.
+example (x y : BitVec 32) : (x ^^^ y) ^^^ y = x := by
+  bv_decide
+
+-- The average of two numbers, computed without overflow.
+example (x y : BitVec 32) (h : x ≤ y) :
+    x ≤ (x &&& y) + ((x ^^^ y) >>> 1) ∧ (x &&& y) + ((x ^^^ y) >>> 1) ≤ y := by
+  bv_decide
+\end{lean}
+
+The second example covers all $2^{64}$ possible inputs. Programmers of low-level code can use this to check their tricks. Unlike the other tactics, it trusts the Lean compiler as well as the kernel, which `#print axioms` reports as an additional axiom.
+
+\section{Letting Lean search}
+
+When you believe that a theorem must exist in the library, ask:
+
+\begin{itemize}
+\item `exact?` looks for one theorem that closes the goal.
+\item `apply?` looks for theorems whose conclusion fits, and may leave new goals.
+\item `rw?` looks for useful rewrites.
+\end{itemize}
+
+They print a suggestion, which you click to insert. For example, `exact?` on this goal suggests this proof:
+
+\begin{lean}
+example (a b : Nat) (h : a ≤ b) : a * a ≤ b * b := by
+  exact Nat.mul_le_mul h h
+\end{lean}
+
+Do not leave `exact?` in a finished file. It searches again each time, and is slow.
+
+\section{Which tactic when?}
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Your goal & Try \\
+\midrule
+Both sides compute to the same thing & `rfl` \\
+Whole numbers with `+`, `-`, `<`, `%` & `omega` \\
+Concrete numbers, or a small finite type & `decide` \\
+Simplification of lists, options, logic & `simp` \\
+Contains `if` or `match` & `split` \\
+Follows from assumptions in several small steps & `grind` \\
+Machine words & `bv_decide` \\
+A well-known fact & `exact?` \\
+About all members of an inductive type & `induction` first \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With Mathlib there are more, notably `ring`, `linarith`, `norm_num` and `positivity`. They are the subject of Chapter~\ref{ch:algebra-tactics}.
+
+Automation does not replace thought. No tactic will choose the right induction, find the missing lemma, or generalize your statement. The usual division of labour is: you provide the structure, and automation closes the small goals at the end of each branch.
+
+\begin{summary}
+\item `simp` simplifies with known equations; add your own in brackets, or with `@[simp]`.
+\item `omega` solves linear arithmetic on whole numbers.
+\item `decide` checks finitely many cases by computation.
+\item `grind` combines many small deductions.
+\item `exact?` searches the library.
+\end{summary}
+
+\exercises
+
+Find a proof for each that is as short as possible, and note which tactics work.
+
+\begin{exercise}
+\begin{lean}
+theorem ex_a (a b c : Nat) (h : a + 2 * b = c) (h' : c < 2 * b + 1) : a = 0 := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_b (xs ys : List Nat) : (xs ++ ys).map (· + 1) = xs.map (· + 1) ++ ys.map (· + 1) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_c : ∀ a b c : Bool, (a && (b || c)) = ((a && b) || (a && c)) := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+def clamp (lo hi x : Nat) : Nat :=
+  if x < lo then lo else if hi < x then hi else x
+
+theorem ex_clamp (lo hi x : Nat) (h : lo ≤ hi) :
+    lo ≤ clamp lo hi x ∧ clamp lo hi x ≤ hi := by
+  sorry
+\end{lean}
+\end{exercise}

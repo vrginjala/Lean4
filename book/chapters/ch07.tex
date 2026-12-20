@@ -1,0 +1,271 @@
+\chapter{Propositions as Types}
+\label{ch:prop}
+
+We now turn from computing to proving. This chapter contains the one idea on which all of Lean rests: \emph{a statement is a type, and a proof is a value of that type}. We write proofs here directly, as small programs. Chapter~\ref{ch:tactics} introduces a more comfortable style, but the idea underneath is always this one.
+
+\section{Statements}
+
+A \term{proposition} is a statement that can be true or false. In Lean, propositions have type `Prop`:
+
+\begin{lean}
+#check 2 + 2 = 4            -- 2 + 2 = 4 : Prop
+#check 2 + 2 = 5            -- 2 + 2 = 5 : Prop
+#check ∀ n : Nat, n < 10    -- ∀ (n : Nat), n < 10 : Prop
+\end{lean}
+
+Note that false statements are propositions too. Writing one down does not claim that it holds. To claim it, you give a proof:
+
+\begin{lean}
+theorem four : 2 + 2 = 4 := rfl
+\end{lean}
+
+Compare this with `def n : Nat := 5`. There, `5` is a value of type `Nat`. Here, `rfl` is a value of type `2 + 2 = 4`: a \emph{proof} of it. A true proposition is a type that has a value. A false proposition is an empty type. So checking a proof means checking that a value has the right type, which every compiler knows how to do.
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Programming & Logic \\
+\midrule
+type & statement \\
+value of the type & proof of the statement \\
+function from `P` to `Q` & proof that `P` implies `Q` \\
+pair of a `P` and a `Q` & proof of `P ∧ Q` \\
+either a `P` or a `Q` & proof of `P ∨ Q` \\
+empty type & false statement \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+This table is called the \term{Curry--Howard correspondence}. The rest of the chapter goes through it line by line.
+
+\section{Implication is a function}
+
+`P → Q` means “if `P`, then `Q`”. What is a proof of it? Something that turns any proof of `P` into a proof of `Q`. That is a function, and the arrow is the same arrow as in `Nat → Nat`.
+
+\begin{lean}
+theorem self (P : Prop) : P → P :=
+  fun hp => hp
+\end{lean}
+
+Read: “Assume `P`, and call the proof `hp`. Then `hp` is the proof that we need.” By habit, names of assumptions start with `h`, for hypothesis.
+
+To \emph{use} an implication, apply it:
+
+\begin{lean}
+theorem modus_ponens (P Q : Prop) (h : P → Q) (hp : P) : Q :=
+  h hp
+
+theorem chain (P Q R : Prop) (f : P → Q) (g : Q → R) : P → R :=
+  fun hp => g (f hp)
+\end{lean}
+
+The first is the oldest rule of logic: if `P` implies `Q`, and `P` holds, then `Q` holds. In Lean, it is a function call. The second is function composition.
+
+As for functions, the arrow groups to the right. `P → Q → R` means “if `P`, then if `Q`, then `R`”, which is the same as “if `P` and `Q`, then `R`”:
+
+\begin{lean}
+theorem first (P Q : Prop) : P → Q → P :=
+  fun hp _ => hp
+\end{lean}
+
+The underscore says that we do not need the second assumption.
+
+\section{And}
+
+`P ∧ Q` (type \verb|\and|) means that both hold. Its proof is a pair:
+
+\begin{lean}
+theorem both (P Q : Prop) (hp : P) (hq : Q) : P ∧ Q :=
+  ⟨hp, hq⟩
+
+theorem and_swap (P Q : Prop) (h : P ∧ Q) : Q ∧ P :=
+  ⟨h.right, h.left⟩
+\end{lean}
+
+If `h` is a proof of `P ∧ Q`, then `h.left` is a proof of `P`, and `h.right` is one of `Q`. This is just a structure with two fields, as in Chapter~\ref{ch:data}. The proof of `and_swap` is the function that swaps a pair.
+
+You can also take the pair apart when it arrives:
+
+\begin{lean}
+theorem and_swap' (P Q : Prop) : P ∧ Q → Q ∧ P :=
+  fun ⟨hp, hq⟩ => ⟨hq, hp⟩
+\end{lean}
+
+\section{Or}
+
+`P ∨ Q` (type \verb|\or|) means that at least one holds. There are two ways to prove it: from the left side, with `Or.inl`, or from the right side, with `Or.inr`.
+
+\begin{lean}
+theorem or_left (P Q : Prop) (hp : P) : P ∨ Q :=
+  Or.inl hp
+\end{lean}
+
+To use an “or”, you must deal with both cases. It is an inductive type with two constructors, so we match:
+
+\begin{lean}
+theorem or_swap (P Q : Prop) (h : P ∨ Q) : Q ∨ P :=
+  match h with
+  | Or.inl hp => Or.inr hp
+  | Or.inr hq => Or.inl hq
+\end{lean}
+
+\section{True, False and Not}
+
+`True` is the statement that always holds. Its proof is `trivial`. `False` is the statement with no proof: an inductive type with no constructors at all.
+
+What can you do if you \emph{have} a proof of `False`? That can only happen if your assumptions contradict each other. Then anything follows:
+
+\begin{lean}
+theorem anything (P : Prop) (h : False) : P :=
+  h.elim
+\end{lean}
+
+This is matching on a type without constructors: there are no cases to consider, so we are done. The principle has a Latin name, \emph{ex falso quodlibet}.
+
+Negation is \emph{defined} with the help of `False`. The statement `¬P` (type \verb|\not|) is short for `P → False`: assuming `P` leads to a contradiction. So a proof of `¬P` is a function.
+
+\begin{lean}
+theorem not_both (P : Prop) : ¬(P ∧ ¬P) :=
+  fun ⟨hp, hnp⟩ => hnp hp
+
+theorem contrapositive (P Q : Prop) (h : P → Q) : ¬Q → ¬P :=
+  fun hnq hp => hnq (h hp)
+\end{lean}
+
+In the second, we must prove `¬Q → ¬P`, which unfolds to `(Q → False) → (P → False)`. So we receive `hnq : Q → False` and `hp : P`, and must produce `False`. From `hp` we get `Q`, by `h`; and `hnq` turns that into `False`. Follow the types, and the proof writes itself.
+
+If you have both `P` and `¬P`, the function `absurd` gives you anything you want:
+
+\begin{lean}
+theorem from_contradiction (P Q : Prop) (hp : P) (hnp : ¬P) : Q :=
+  absurd hp hnp
+\end{lean}
+
+The statement `a ≠ b` is short for `¬(a = b)`, so it is a function too.
+
+\section{If and only if}
+
+`P ↔ Q` (type \verb|\iff|) means `P → Q` and `Q → P`. Its proof is a pair of functions, called `mp` (left to right) and `mpr` (right to left):
+
+\begin{lean}
+theorem and_comm' (P Q : Prop) : P ∧ Q ↔ Q ∧ P :=
+  ⟨fun ⟨hp, hq⟩ => ⟨hq, hp⟩, fun ⟨hq, hp⟩ => ⟨hp, hq⟩⟩
+
+theorem use_iff (P Q : Prop) (h : P ↔ Q) (hp : P) : Q :=
+  h.mp hp
+\end{lean}
+
+\section{Writing proof terms with holes}
+
+You rarely know the whole proof at the start. Put an underscore where you are not sure, and Lean tells you what is needed there:
+
+\begin{leanfail}
+theorem curry (P Q R : Prop) (h : P ∧ Q → R) : P → Q → R :=
+  fun hp hq => h _
+\end{leanfail}
+
+The message says which type the hole must have, and lists everything that is available:
+
+\begin{plain}
+don't know how to synthesize placeholder
+context:
+P Q R : Prop
+h : P ∧ Q → R
+hp : P
+hq : Q
+⊢ P ∧ Q
+\end{plain}
+
+We need a `P ∧ Q`, and we have `hp` and `hq`. So the hole is `⟨hp, hq⟩`:
+
+\begin{lean}
+theorem curry' (P Q R : Prop) (h : P ∧ Q → R) : P → Q → R :=
+  fun hp hq => h ⟨hp, hq⟩
+\end{lean}
+
+This way of working, by looking at what you have and what you need, is the essence of proving in Lean.
+
+\section{Classical logic}
+
+Is `P ∨ ¬P` true for every `P`? Think about what a proof would be: a method that decides, for every statement whatsoever, whether it is true. No such method exists, so the rules above cannot prove it.
+
+Mathematicians use this principle freely all the same. It is called the \term{law of the excluded middle}, and Lean provides it as `Classical.em`:
+
+\begin{lean}
+theorem double_negation (P : Prop) (h : ¬¬P) : P :=
+  match Classical.em P with
+  | Or.inl hp  => hp
+  | Or.inr hnp => absurd hnp h
+\end{lean}
+
+Proofs that use it show `Classical.choice` in `#print axioms`. This is perfectly acceptable, and Mathlib uses it everywhere. The distinction matters only if you want to \emph{run} a proof as a program: excluded middle says that one side holds, but does not compute which.
+
+\section{Prop and Bool}
+
+Lean has two kinds of “true or false”, and beginners often mix them up:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & `Bool` & `Prop` \\
+\midrule
+what it is & a value, `true` or `false` & a statement \\
+equality & `a == b` & `a = b` \\
+and, or, not & `&&`, `||`, `!` & `∧`, `∨`, `¬` \\
+used for & computing, `if` & stating theorems \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A statement about all numbers is a fine `Prop`, though no program could check it case by case. But many statements \emph{can} be decided by computing, like `3 < 5`. They have an instance of the class `Decidable`. That is why you may write `if a < b then ...` although `a < b` is a `Prop`. And the function `decide` turns such a statement into a `Bool`:
+
+\begin{lean}
+#eval decide (3 < 5)      -- true
+
+theorem small : 3 < 5 := by decide
+\end{lean}
+
+As a tactic, `decide` proves a statement by computing that it is true.
+
+\begin{summary}
+\item A proposition is a type, and a proof is a value of that type.
+\item Implication is a function; “and” is a pair; “or” is a choice of two cases.
+\item `¬P` means `P → False`.
+\item An underscore asks Lean what is needed at that point.
+\item `Classical.em` gives you `P ∨ ¬P` for every `P`.
+\end{summary}
+
+\exercises
+
+Prove these with terms, without using `by`.
+
+\begin{exercise}
+\begin{lean}
+theorem ex_assoc (P Q R : Prop) (h : (P ∧ Q) ∧ R) : P ∧ (Q ∧ R) := sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_or_imp (P Q R : Prop) (f : P → R) (g : Q → R) : P ∨ Q → R := sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_dni (P : Prop) : P → ¬¬P := sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+\begin{lean}
+theorem ex_de_morgan (P Q : Prop) : ¬(P ∨ Q) ↔ ¬P ∧ ¬Q := sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+This one is a puzzle. Excluded middle has no proof here, but its double negation does:
+\begin{lean}
+theorem ex_em (P : Prop) : ¬¬(P ∨ ¬P) := sorry
+\end{lean}
+\end{exercise}

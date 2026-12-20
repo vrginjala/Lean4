@@ -1,0 +1,251 @@
+\chapter{Proving Programs Correct}
+\label{ch:programs}
+
+Everything is now in place to do something remarkable: write a program, say exactly what it should do, and prove that it does so for every input. This chapter does it for a sorting algorithm and for a queue.
+
+\section{What does “correct” mean?}
+
+A program is not correct in itself. It is correct with respect to a \term{specification}. For a sorting function, one might say: “the output is in order”. But consider this one:
+
+\begin{lean}
+def badSort (_ : List Nat) : List Nat := []
+\end{lean}
+
+Its output is always in order! The specification forgot to say that the output must contain the same elements as the input. The full specification has two parts:
+
+\begin{enumerate}
+\item The output is sorted.
+\item The output is a rearrangement of the input.
+\end{enumerate}
+
+\begin{warning}[Garbage in, theorem out]
+A proof shows that your program meets your specification. It cannot show that your specification says what you meant. Read the statements of theorems critically; the proofs take care of themselves. A good test is to ask which silly programs would also satisfy the specification.
+\end{warning}
+
+The library has both notions. `List.Pairwise R xs` says that `R a b` holds whenever `a` comes before `b` in the list, and `List.Perm xs ys` says that `ys` is a rearrangement of `xs`. Let us name our specification:
+
+\begin{lean}
+def Sorted (xs : List Nat) : Prop := xs.Pairwise (· ≤ ·)
+
+def IsSort (f : List Nat → List Nat) : Prop :=
+  ∀ xs, Sorted (f xs) ∧ List.Perm (f xs) xs
+\end{lean}
+
+\section{The program}
+
+Insertion sort keeps a sorted list, and inserts the elements one at a time:
+
+\begin{lean}
+def insertSorted (x : Nat) : List Nat → List Nat
+  | []      => [x]
+  | y :: ys => if x ≤ y then x :: y :: ys else y :: insertSorted x ys
+
+def insertionSort : List Nat → List Nat
+  | []      => []
+  | x :: xs => insertSorted x (insertionSort xs)
+
+#eval insertionSort [5, 2, 9, 2, 1]    -- [1, 2, 2, 5, 9]
+\end{lean}
+
+There is one helper function, so we expect one lemma about it for each part of the specification. Proofs about programs usually follow the structure of the program.
+
+\section{Part one: a rearrangement}
+
+\begin{lean}
+theorem insert_perm (x : Nat) (ys : List Nat) :
+    List.Perm (insertSorted x ys) (x :: ys) := by
+  induction ys with
+  | nil => exact List.Perm.refl _
+  | cons y ys ih =>
+    unfold insertSorted
+    split
+    · exact List.Perm.refl _
+    · exact (ih.cons y).trans (List.Perm.swap x y ys)
+\end{lean}
+
+The interesting case is the last line. We must show that `y :: insertSorted x ys` is a rearrangement of `x :: y :: ys`. The hypothesis says that `insertSorted x ys` is a rearrangement of `x :: ys`. Putting `y` in front of both (`ih.cons y`) gives `y :: x :: ys`, and swapping the first two elements gives the goal. `trans` joins the two steps.
+
+\begin{lean}
+theorem insertionSort_perm (xs : List Nat) :
+    List.Perm (insertionSort xs) xs := by
+  induction xs with
+  | nil => exact List.Perm.refl _
+  | cons x xs ih => exact (insert_perm x _).trans (ih.cons x)
+\end{lean}
+
+\section{Part two: sorted}
+
+We need one fact from the library: a list `y :: ys` is sorted exactly when `y` is at most every element of `ys`, and `ys` is sorted. It is called `List.pairwise_cons`.
+
+\begin{lean}
+theorem insert_sorted (x : Nat) (ys : List Nat) (h : Sorted ys) :
+    Sorted (insertSorted x ys) := by
+  unfold Sorted at *
+  induction ys with
+  | nil => simp [insertSorted]
+  | cons y ys ih =>
+    obtain ⟨hy, hys⟩ := List.pairwise_cons.mp h
+    unfold insertSorted
+    split
+    · -- x ≤ y, so x goes first
+      rename_i hxy
+      refine List.pairwise_cons.mpr ⟨?_, h⟩
+      intro z hz
+      rcases List.mem_cons.mp hz with hz | hz
+      · omega
+      · have := hy z hz
+        omega
+    · -- y < x, so y stays first
+      rename_i hxy
+      refine List.pairwise_cons.mpr ⟨?_, ih hys⟩
+      intro z hz
+      rcases List.mem_cons.mp ((insert_perm x ys).mem_iff.mp hz) with hz | hz
+      · omega
+      · exact hy z hz
+\end{lean}
+
+Take the second half slowly. We must show that `y` is at most every `z` in `insertSorted x ys`. Where can such a `z` come from? We have just proved that `insertSorted x ys` is a rearrangement of `x :: ys`, so `z` is `x`, or it is in `ys`. In the first case we know `y < x`; in the second, `hy` tells us. So the first part of the specification helped to prove the second.
+
+(`rename_i` gives a name to the condition that `split` added.)
+
+\begin{lean}
+theorem insertionSort_sorted (xs : List Nat) : Sorted (insertionSort xs) := by
+  induction xs with
+  | nil => exact List.Pairwise.nil
+  | cons x xs ih => exact insert_sorted x _ ih
+
+theorem insertionSort_correct : IsSort insertionSort :=
+  fun xs => ⟨insertionSort_sorted xs, insertionSort_perm xs⟩
+\end{lean}
+
+This one line at the end summarizes all the work. Anyone who uses `insertionSort` needs to read only the definition of `IsSort`, and neither the program nor the proof.
+
+And our bad program does not pass:
+
+\begin{lean}
+theorem badSort_wrong : ¬IsSort badSort := by
+  intro h
+  have := (h [1]).2.length_eq
+  simp [badSort] at this
+\end{lean}
+
+\section{A data structure: the two-list queue}
+
+In a queue, elements enter at the back and leave at the front. With one list, one of the two operations is slow. A classic trick uses two lists. New elements go on top of `back`. When `front` is empty, `back` is reversed and becomes the new front.
+
+\begin{lean}
+structure Queue (α : Type) where
+  front : List α
+  back : List α
+
+namespace Queue
+
+def empty {α : Type} : Queue α := ⟨[], []⟩
+
+def push {α : Type} (q : Queue α) (x : α) : Queue α :=
+  { q with back := x :: q.back }
+
+def pop? {α : Type} (q : Queue α) : Option (α × Queue α) :=
+  match q.front with
+  | x :: xs => some (x, ⟨xs, q.back⟩)
+  | [] =>
+    match q.back.reverse with
+    | []      => none
+    | x :: xs => some (x, ⟨xs, []⟩)
+
+end Queue
+\end{lean}
+
+How do we say that this is correct? We explain what each queue \emph{means}: the list of its elements, in the order in which they will leave. This is called an \term{abstraction function}.
+
+\begin{lean}
+def Queue.toList {α : Type} (q : Queue α) : List α :=
+  q.front ++ q.back.reverse
+\end{lean}
+
+Then we show that each operation on queues does the obvious thing to that list. Pushing adds at the end, and popping takes from the front:
+
+\begin{lean}
+theorem Queue.toList_empty {α : Type} :
+    (Queue.empty : Queue α).toList = [] := rfl
+
+theorem Queue.toList_push {α : Type} (q : Queue α) (x : α) :
+    (q.push x).toList = q.toList ++ [x] := by
+  simp [toList, push]
+
+theorem Queue.toList_pop {α : Type} (q : Queue α) :
+    q.pop?.map (fun (x, q') => x :: q'.toList) =
+      if q.toList = [] then none else some q.toList := by
+  unfold pop? toList
+  split
+  · rename_i x xs h
+    simp [h]
+  · rename_i h
+    split
+    · rename_i h'
+      simp [h, h']
+    · rename_i x xs h'
+      simp [h, h']
+\end{lean}
+
+The last theorem says: if the queue is empty, `pop?` gives nothing; otherwise, the element it returns, followed by the content of the remaining queue, is the content of the original queue.
+
+A user of the queue can now forget about the two lists, and think only of `toList`. This method works for every data structure. A search tree represents a set, a hash table represents a partial function, and the operations are correct if they match what they represent.
+
+\section{Equivalence of programs}
+
+Another kind of specification is a simpler program. The simple one is obviously right but slow, the real one is fast, and we prove that they agree. We did this with `sumAcc` in Chapter~\ref{ch:induction}.
+
+It also justifies optimizations. Applying two functions one after the other goes through the list twice, and can be replaced by a single pass:
+
+\begin{lean}
+theorem map_map' {α β γ : Type} (f : α → β) (g : β → γ) (xs : List α) :
+    (xs.map f).map g = xs.map (g ∘ f) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp
+\end{lean}
+
+Compilers for functional languages perform such transformations automatically. In Lean, they can be backed by a theorem.
+
+\begin{summary}
+\item Correct means: meets a specification. Make sure it is the right one.
+\item The lemmas follow the structure of the program.
+\item An abstraction function says what a data structure represents.
+\item A simple, slow program can be the specification of a fast one.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Prove that inserting makes a list longer by one, using `insert_perm`:
+\begin{lean}
+theorem ex_length (x : Nat) (ys : List Nat) :
+    (insertSorted x ys).length = ys.length + 1 := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Prove it again directly, by induction.
+\end{exercise}
+
+\begin{exercise}
+Prove that sorting does not change which elements occur:
+\begin{lean}
+theorem ex_mem (a : Nat) (xs : List Nat) : a ∈ insertionSort xs ↔ a ∈ xs := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Prove that inserting into a list that begins with something larger changes nothing but the front, and conclude that sorting a sorted list does nothing:
+\begin{lean}
+theorem ex_sorted_id (xs : List Nat) (h : Sorted xs) : insertionSort xs = xs := by
+  sorry
+\end{lean}
+\end{exercise}
+
+\begin{exercise}
+Define a function `size` for queues that does not build a list, and prove that it equals `q.toList.length`.
+\end{exercise}

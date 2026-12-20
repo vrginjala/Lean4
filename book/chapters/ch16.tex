@@ -1,0 +1,182 @@
+\chapter{Metaprogramming: Extending Lean}
+\label{ch:meta}
+
+Lean is written mostly in Lean, and it is open to extension in the same language. You can add notation, new commands, and your own tactics. This chapter begins with one-line macros, and ends with a tactic that inspects the goal. Nothing in Part IV depends on it, so you may skip it on first reading.
+
+\section{Notation}
+
+The simplest extension gives a new symbol to an existing function:
+
+\begin{lean}
+def xor' (a b : Bool) : Bool := a != b
+
+infixl:60 " ⊕⊕ " => xor'
+
+#eval true ⊕⊕ false ⊕⊕ true     -- false
+\end{lean}
+
+`infixl` means that the operator stands between its arguments, and groups to the left. The number is its \term{precedence}: operators with higher numbers bind more tightly. For comparison, `+` has 65, and `*` has 70. There are also `infixr`, `prefix` and `postfix`, and `notation` for anything else:
+
+\begin{lean}
+def absDiff (a b : Nat) : Nat := (a - b) + (b - a)
+
+notation "dist(" a ", " b ")" => absDiff a b
+
+#eval dist(3, 10)      -- 7
+\end{lean}
+
+\section{Macros}
+
+A \term{macro} is a rule that rewrites syntax before Lean looks at its meaning. This one adds a new command-like expression:
+
+\begin{lean}
+macro "unless' " c:term " then " t:term " otherwise " e:term : term =>
+  `(if $c then $e else $t)
+
+#eval unless' 2 > 3 then "fine" otherwise "strange"    -- "fine"
+\end{lean}
+
+On the left is the pattern, where `c:term` means “any expression, call it `c`”. On the right, between the special brackets, is a \term{quotation}: a piece of Lean code with holes, in which `$c` inserts what was matched.
+
+For syntax with several forms, declare it with `syntax`, and give the rules separately. Rules may be recursive:
+
+\begin{lean}
+syntax "sum! " "[" term,* "]" : term
+
+macro_rules
+  | `(sum! [])          => `(0)
+  | `(sum! [$x])        => `($x)
+  | `(sum! [$x, $xs,*]) => `($x + sum! [$xs,*])
+
+#eval sum! [1, 2, 3, 4]     -- 10
+\end{lean}
+
+`term,*` means any number of terms, separated by commas.
+
+\begin{bridge}
+C macros paste text, which causes well-known trouble: missing parentheses, and names that clash. Lean macros work on syntax trees, so grouping is always right. They are also \term{hygienic}: a variable introduced by a macro can never be confused with one of yours.
+\end{bridge}
+
+\section{Tactic macros}
+
+Macros for tactics are the most useful kind for everyday work. If you find yourself repeating a combination, give it a name:
+
+\begin{lean}
+macro "easy" : tactic =>
+  `(tactic| first | rfl | assumption | omega | decide | simp_all | grind)
+
+example (a b : Nat) (h : a < b) : a + 1 ≤ b := by easy
+example (P Q : Prop) (hp : P) (hq : Q) : P ∧ Q := by easy
+example (xs : List Nat) : xs ++ [] = xs := by easy
+\end{lean}
+
+Tactic macros can take arguments as well. This one splits a goal with several parts, and tries a given tactic on each:
+
+\begin{lean}
+macro "split_and " t:tactic : tactic =>
+  `(tactic| (refine ⟨?_, ?_⟩ <;> $t))
+
+example (n : Nat) (h : 5 < n) : 3 < n ∧ n ≠ 2 := by
+  split_and omega
+\end{lean}
+
+\section{Looking at the goal}
+
+Macros only rearrange syntax. To make decisions based on the goal, we write a program in Lean's own monads. This needs the module `Lean`:
+
+\begin{lean}
+import Lean
+open Lean Meta Elab Tactic
+
+elab "show_goal" : tactic => do
+  let goal ← getMainGoal
+  let target ← goal.getType
+  logInfo m!"still to prove: {target}"
+
+example (a b : Nat) (h : a = b) : b = a := by
+  show_goal
+  exact h.symm
+\end{lean}
+
+It prints “still to prove: b = a”. `elab` defines a tactic by a program in the monad `TacticM`. This is an ordinary monad, of the kind that you met in Chapter~\ref{ch:effects}. It can read the goal, change it, and fail with an error.
+
+Inside Lean, statements and proofs are values of the type `Expr`, a tree like that in the last chapter, but with more constructors. `MetaM` provides functions for working with them. The most important one is `isDefEq`, which asks whether two expressions are equal by computation.
+
+\section{Writing assumption yourself}
+
+How does the tactic `assumption` work? It goes through everything we know, and looks for something whose type is the goal. Here is our own version:
+
+\begin{lean}
+elab "my_assumption" : tactic => do
+  let goal ← getMainGoal
+  goal.withContext do
+    let target ← goal.getType
+    for decl in ← getLCtx do
+      if decl.isImplementationDetail then
+        continue
+      if ← isDefEq decl.type target then
+        goal.assign decl.toExpr
+        replaceMainGoal []
+        return
+    throwError "no assumption proves {target}"
+
+example (P Q R : Prop) (_ : P) (_ : Q) (_ : R) : Q := by
+  my_assumption
+\end{lean}
+
+Line by line: `getLCtx` is the local context, the list of all assumptions. For each `decl`, we compare its type with the goal. If they agree, `goal.assign` declares this assumption to be the proof, and `replaceMainGoal []` reports that nothing is left to prove. If the loop ends without success, the tactic fails with a message:
+
+\begin{leanfail}
+example (P Q : Prop) (_ : P) : Q := by
+  my_assumption
+\end{leanfail}
+
+\section{A tactic that takes everything apart}
+
+Macros can call themselves. The following tactic breaks up the logical structure of a goal completely:
+
+\begin{lean}
+syntax "break_goal" : tactic
+
+macro_rules
+  | `(tactic| break_goal) => `(tactic|
+      first
+        | (intro _; break_goal)
+        | (constructor <;> break_goal)
+        | my_assumption)
+
+example (P Q R : Prop) : P → Q → R → (Q ∧ P) ∧ R := by
+  break_goal
+\end{lean}
+
+Seven lines give a small theorem prover for “if” and “and”. It cannot handle “or” on the right, where it would have to guess and sometimes go back. Extending it is a good project.
+
+\section{Is this safe?}
+
+You may worry that a buggy tactic could “prove” something false. It cannot. Whatever a tactic does, it must finally produce a proof term, and the kernel checks this term from scratch. A wrong tactic leads to an error, and never to a wrong theorem. So you may experiment freely.
+
+\begin{summary}
+\item `infixl`, `notation` and friends introduce new symbols.
+\item `macro` rewrites syntax to syntax, hygienically.
+\item Tactic macros name your frequent combinations.
+\item `elab` runs a Lean program that can inspect the goal.
+\item The kernel checks every result, so metaprograms need not be trusted.
+\end{summary}
+
+\exercises
+
+\begin{exercise}
+Define an operator `⊞⊞` for pairs of numbers, which adds them coordinate by coordinate, and test it.
+\end{exercise}
+
+\begin{exercise}
+Write a macro `max! [a, b, c, ...]` for the maximum of one or more numbers.
+\end{exercise}
+
+\begin{exercise}
+Write a tactic macro `by_cases_omega h : p`, for a name `h` and a proposition `p`, which does `by_cases` and then `omega` in both cases. Hint: the pattern for a name is `h:ident`.
+\end{exercise}
+
+\begin{exercise}
+Write a tactic `count_hyps` that prints the number of assumptions.
+\end{exercise}

@@ -1,0 +1,89 @@
+\chapter{Tactic Reference}
+\label{app:tactics}
+
+Tactics marked with * need Mathlib.
+
+\section*{Working on the goal}
+\begin{center}
+\begin{tabular}{@{}lp{9.3cm}@{}}
+\toprule
+Tactic & Effect \\
+\midrule
+`intro x` & move a `∀` or an assumption of `→` into the context \\
+`exact e` & close the goal with the proof `e` \\
+`apply h` & reduce the goal to the assumptions of `h` \\
+`refine ⟨a, ?_⟩` & give a partial proof; each `?_` is a new goal \\
+`constructor` & split `∧` or `↔` into two goals \\
+`left`, `right` & choose a side of `∨` \\
+`exists a`, `use a`* & give a witness for `∃` \\
+`show P` & restate the goal in an equivalent form \\
+`exfalso` & replace the goal by `False` \\
+`funext x`, `ext x` & prove equality of functions, sets and so on, pointwise \\
+`congr` & reduce `f a = f b` to `a = b` \\
+`unfold f` & replace `f` by its definition \\
+`split` & one goal for each branch of `if` or `match` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Working on assumptions}
+\begin{center}
+\begin{tabular}{@{}lp{9.3cm}@{}}
+\toprule
+Tactic & Effect \\
+\midrule
+`have h : P := ...` & prove an intermediate fact \\
+`obtain ⟨a, b⟩ := h` & take `∧` or `∃` apart \\
+`rcases h with h1 | h2` & split `∨` into cases \\
+`rintro ⟨a, b⟩` & `intro` and `rcases` in one step \\
+`cases h with` & one case for each constructor \\
+`by_cases h : P` & distinguish `P` and `¬P` \\
+`by_contra h`* & assume the negation of the goal \\
+`push Not at h`* & move a negation inwards \\
+`subst h` & eliminate a variable, using `h : x = e` \\
+`contradiction` & close the goal, if the assumptions conflict \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Induction}
+\begin{center}
+\begin{tabular}{@{}lp{7.3cm}@{}}
+\toprule
+Tactic & Effect \\
+\midrule
+`induction n with` & induction on `n` \\
+`induction xs generalizing acc with` & hypothesis for all values of `acc` \\
+`induction n using Nat.strongRecOn with` & strong induction \\
+`fun_induction f x with` & induction along the recursion of `f` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Rewriting and automation}
+\begin{center}
+\begin{tabular}{@{}lp{9.3cm}@{}}
+\toprule
+Tactic & Effect \\
+\midrule
+`rw [h]`, `rw [← h]` & rewrite with an equation \\
+`simp [f, h]` & simplify \\
+`simpa using h` & simplify the goal and `h`, then use `h` \\
+`rfl` & both sides compute to the same thing \\
+`decide` & decide by computation \\
+`omega` & linear arithmetic on `Nat` and `Int` \\
+`grind` & general reasoning from the assumptions \\
+`exact?`, `apply?` & search the library \\
+`ring`* & identities in commutative rings \\
+`field_simp`* & clear denominators \\
+`linear_combination e`* & an equation as a combination of others \\
+`norm_num`* & arithmetic with concrete numbers \\
+`linarith`, `nlinarith`* & linear, and some nonlinear, inequalities \\
+`positivity`* & `0 < e`, `0 ≤ e`, `e ≠ 0` \\
+`gcongr`* & inequalities between expressions of the same shape \\
+`push_cast`, `exact_mod_cast`* & conversions between number types \\
+`fun_prop`* & continuity, differentiability and similar \\
+`group`*, `tauto`* & identities in groups; pure logic \\
+\bottomrule
+\end{tabular}
+\end{center}
