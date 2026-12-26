@@ -1,0 +1,5 @@
+I want to implement the concept of memeory pools with publish subscribe pattern for Satellite OBC software. 
+The data for telemetry and telecommand form different memory pools. The data from sensors form different memory pools. 
+The memory pools, and the sensor data acquired from different systems can be different memory pools and the actuator data to 
+different actutators different memory pools. The data structure for memory pool should be elegant, without being overly complicated and can be mostly one publisher and many subscribers. 
+Check in the literature any similar concept is proposed

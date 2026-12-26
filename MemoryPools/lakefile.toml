@@ -1,0 +1,6 @@
+name = "MemoryPools"
+version = "0.1.0"
+defaultTargets = ["MemoryPools"]
+
+[[lean_lib]]
+name = "MemoryPools"
